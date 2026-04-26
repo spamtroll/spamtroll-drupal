@@ -1,0 +1,4 @@
+administer spamtroll:
+  title: 'Administer Spamtroll'
+  description: 'Configure the Spamtroll anti-spam integration and view its activity log.'
+  restrict access: true

@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * @file
+ * Module hooks for Spamtroll.
+ */
+
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Routing\RouteMatchInterface;
+
+/**
+ * Implements hook_help().
+ */
+function spamtroll_help(string $route_name, RouteMatchInterface $route_match): string {
+  if ($route_name === 'help.page.spamtroll') {
+    return '<p>' . t('Spamtroll connects this site to the Spamtroll anti-spam API and screens new comments and user registrations in real time. Configure the API key under <em>Configuration → System → Spamtroll</em>.') . '</p>';
+  }
+
+  return '';
+}
+
+/**
+ * Implements hook_cron().
+ *
+ * Removes log entries older than the retention window.
+ */
+function spamtroll_cron(): void {
+  /** @var \Drupal\Core\Config\ConfigFactoryInterface $config_factory */
+  $config_factory = \Drupal::service('config.factory');
+  $retention = (int) $config_factory->get('spamtroll.settings')->get('log_retention_days');
+  if ($retention <= 0) {
+    return;
+  }
+
+  /** @var \Drupal\spamtroll\Service\Logger $logger */
+  $logger = \Drupal::service('spamtroll.logger');
+  $logger->cleanup($retention);
+}
+
+/**
+ * Implements hook_entity_presave().
+ */
+function spamtroll_entity_presave(EntityInterface $entity): void {
+  /** @var \Drupal\spamtroll\Hook\EntityPresaveHook $hook */
+  $hook = \Drupal::service('spamtroll.entity_presave_hook');
+  $hook->handle($entity);
+}

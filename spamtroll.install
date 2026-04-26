@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * @file
+ * Install, update and uninstall hooks for the Spamtroll module.
+ */
+
+/**
+ * Implements hook_schema().
+ */
+function spamtroll_schema(): array {
+  $schema['spamtroll_log'] = [
+    'description' => 'Records the verdict of every Spamtroll scan dispatched from this site.',
+    'fields' => [
+      'id' => [
+        'description' => 'Primary key.',
+        'type' => 'serial',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'created' => [
+        'description' => 'Unix timestamp at which the scan was logged.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'source' => [
+        'description' => 'Origin of the scanned content (comment, registration, ...).',
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'status' => [
+        'description' => 'Verdict returned by the API (safe, suspicious, blocked).',
+        'type' => 'varchar',
+        'length' => 16,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'action' => [
+        'description' => 'Action taken locally (allow, moderate, block).',
+        'type' => 'varchar',
+        'length' => 16,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'score' => [
+        'description' => 'Normalized spam score in the range 0.0–1.0.',
+        'type' => 'float',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'content_hash' => [
+        'description' => 'MD5 hash of the scanned content for deduplication.',
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'ip' => [
+        'description' => 'Client IP address captured from the request.',
+        'type' => 'varchar',
+        'length' => 64,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'email' => [
+        'description' => 'Email address submitted with the request.',
+        'type' => 'varchar',
+        'length' => 254,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'username' => [
+        'description' => 'Username submitted with the request.',
+        'type' => 'varchar',
+        'length' => 191,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'symbols' => [
+        'description' => 'Comma-separated list of symbols returned by the API.',
+        'type' => 'text',
+        'size' => 'big',
+        'not null' => FALSE,
+      ],
+    ],
+    'primary key' => ['id'],
+    'indexes' => [
+      'created' => ['created'],
+      'source' => ['source'],
+      'status' => ['status'],
+      'content_hash' => ['content_hash'],
+    ],
+  ];
+
+  return $schema;
+}

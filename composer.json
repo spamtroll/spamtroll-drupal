@@ -1,0 +1,93 @@
+{
+    "name": "spamtroll/drupal",
+    "description": "Spamtroll anti-spam integration for Drupal 10 and 11.",
+    "type": "drupal-module",
+    "license": "MIT",
+    "keywords": ["drupal", "spamtroll", "spam", "anti-spam", "comments", "registration"],
+    "homepage": "https://spamtroll.io",
+    "support": {
+        "source": "https://github.com/spamtroll/spamtroll-drupal",
+        "issues": "https://github.com/spamtroll/spamtroll-drupal/issues"
+    },
+    "require": {
+        "php": ">=8.1",
+        "spamtroll/php-sdk": "^0.9"
+    },
+    "require-dev": {
+        "drupal/coder": "^8.3",
+        "drupal/core": "^10 || ^11",
+        "guzzlehttp/guzzle": "^7.0",
+        "mglaman/phpstan-drupal": "^1.2",
+        "phpstan/phpstan": "^1.11",
+        "phpstan/phpstan-deprecation-rules": "^1.2",
+        "phpunit/phpunit": "^10.5",
+        "squizlabs/php_codesniffer": "^3.10"
+    },
+    "autoload": {
+        "psr-4": {
+            "Drupal\\spamtroll\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Drupal\\Tests\\spamtroll\\": "tests/src/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "composer/installers": true,
+            "cweagans/composer-patches": true,
+            "dealerdirect/phpcodesniffer-composer-installer": true,
+            "drupal/core-composer-scaffold": true,
+            "drupal/core-project-message": true,
+            "drupal/core-vendor-hardening": true,
+            "php-http/discovery": true,
+            "phpstan/extension-installer": true,
+            "tbachert/spi": true
+        },
+        "sort-packages": true
+    },
+    "scripts": {
+        "phpcs": "phpcs",
+        "phpstan": "phpstan analyse --memory-limit=1G",
+        "test": "phpunit",
+        "qa": [
+            "@phpcs",
+            "@phpstan",
+            "@test"
+        ]
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "extra": {
+        "drupal-scaffold": {
+            "allowed-packages": [],
+            "file-mapping": {
+                "[project-root]/.editorconfig": false,
+                "[project-root]/.gitattributes": false,
+                "[web-root]/.csslintrc": false,
+                "[web-root]/.eslintignore": false,
+                "[web-root]/.eslintrc.json": false,
+                "[web-root]/.ht.router.php": false,
+                "[web-root]/.htaccess": false,
+                "[web-root]/INSTALL.txt": false,
+                "[web-root]/README.md": false,
+                "[web-root]/autoload.php": false,
+                "[web-root]/example.gitignore": false,
+                "[web-root]/index.php": false,
+                "[web-root]/modules/README.txt": false,
+                "[web-root]/profiles/README.txt": false,
+                "[web-root]/robots.txt": false,
+                "[web-root]/sites/README.txt": false,
+                "[web-root]/sites/default/default.services.yml": false,
+                "[web-root]/sites/default/default.settings.php": false,
+                "[web-root]/sites/development.services.yml": false,
+                "[web-root]/sites/example.settings.local.php": false,
+                "[web-root]/sites/example.sites.php": false,
+                "[web-root]/themes/README.txt": false,
+                "[web-root]/update.php": false,
+                "[project-root]/recipes/README.txt": false
+            }
+        }
+    }
+}

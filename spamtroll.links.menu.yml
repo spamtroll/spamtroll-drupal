@@ -1,0 +1,11 @@
+spamtroll.settings_form:
+  title: 'Spamtroll'
+  description: 'Configure the Spamtroll anti-spam integration.'
+  parent: system.admin_config_system
+  route_name: spamtroll.settings_form
+
+spamtroll.logs:
+  title: 'Spamtroll activity log'
+  description: 'Browse recent scan results recorded by Spamtroll.'
+  parent: system.admin_reports
+  route_name: spamtroll.logs

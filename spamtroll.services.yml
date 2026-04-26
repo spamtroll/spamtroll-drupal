@@ -1,0 +1,38 @@
+services:
+  logger.channel.spamtroll:
+    parent: logger.channel_base
+    arguments: ['spamtroll']
+
+  spamtroll.http_client:
+    class: Drupal\spamtroll\Service\DrupalHttpClient
+    arguments:
+      - '@http_client_factory'
+      - '@logger.channel.spamtroll'
+
+  spamtroll.client_factory:
+    class: Drupal\spamtroll\Service\ClientFactory
+    arguments:
+      - '@config.factory'
+      - '@spamtroll.http_client'
+
+  spamtroll.logger:
+    class: Drupal\spamtroll\Service\Logger
+    arguments:
+      - '@database'
+      - '@logger.channel.spamtroll'
+
+  spamtroll.scanner:
+    class: Drupal\spamtroll\Service\Scanner
+    arguments:
+      - '@spamtroll.client_factory'
+      - '@spamtroll.logger'
+      - '@config.factory'
+      - '@logger.channel.spamtroll'
+      - '@request_stack'
+
+  spamtroll.entity_presave_hook:
+    class: Drupal\spamtroll\Hook\EntityPresaveHook
+    arguments:
+      - '@spamtroll.scanner'
+      - '@config.factory'
+      - '@logger.channel.spamtroll'
