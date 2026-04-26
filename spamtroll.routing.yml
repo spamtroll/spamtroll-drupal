@@ -1,0 +1,15 @@
+spamtroll.settings_form:
+  path: '/admin/config/system/spamtroll'
+  defaults:
+    _form: '\Drupal\spamtroll\Form\SettingsForm'
+    _title: 'Spamtroll settings'
+  requirements:
+    _permission: 'administer spamtroll'
+
+spamtroll.logs:
+  path: '/admin/reports/spamtroll'
+  defaults:
+    _controller: '\Drupal\spamtroll\Controller\LogsController::overview'
+    _title: 'Spamtroll activity log'
+  requirements:
+    _permission: 'administer spamtroll'

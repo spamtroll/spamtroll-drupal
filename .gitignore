@@ -1,0 +1,7 @@
+/vendor
+/sites
+.phpunit.result.cache
+.phpunit.cache/
+.phpstan-cache/
+composer.lock
+/autoload.php

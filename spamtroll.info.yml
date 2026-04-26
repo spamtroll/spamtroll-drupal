@@ -1,0 +1,6 @@
+name: 'Spamtroll'
+type: module
+description: 'Real-time anti-spam protection for comments and user registrations powered by the Spamtroll API.'
+package: 'Spam control'
+core_version_requirement: ^10 || ^11
+configure: spamtroll.settings_form
