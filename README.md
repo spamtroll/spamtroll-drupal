@@ -125,7 +125,7 @@ content is allowed through is covered there.
 
 Kernel and functional tests need a real site, because a stub entity
 proves nothing about how the module behaves against a real `User` or
-`Comment`. Build one and link the module into it:
+`Comment`. Build one and copy the module into it:
 
 ```bash
 composer create-project drupal/recommended-project:^11.4 site
@@ -134,23 +134,35 @@ composer config --no-plugins allow-plugins.symfony/runtime false
 composer require --dev drupal/core-dev:^11.4 -W
 composer require spamtroll/php-sdk
 mkdir -p web/modules/custom web/sites/default/files web/sites/simpletest/browser_output
-ln -s /path/to/spamtroll-drupal web/modules/custom/spamtroll
+rsync -a --exclude vendor --exclude .git /path/to/spamtroll-drupal/ \
+  web/modules/custom/spamtroll/
 
 SIMPLETEST_DB="sqlite://localhost/sites/default/files/.sqlite" \
 BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output" \
-php vendor/bin/phpunit \
-  -c web/modules/custom/spamtroll/phpunit.drupal.xml.dist \
-  --testsuite kernel
+SYMFONY_DEPRECATIONS_HELPER=weak \
+php vendor/bin/phpunit -c web/core \
+  web/modules/custom/spamtroll/tests/src/Kernel
 ```
+
+Two details are load-bearing.
+
+**Core's own `phpunit.xml.dist`, not one of ours.** Drupal 10 pins PHPUnit
+9 and Drupal 11.4 pins PHPUnit 11; the two disagree about whether paths
+in a config file are relative to the file or to the working directory,
+and about the config schema itself. Core's config is the only one that
+works on both, so the module does not ship a second one.
+
+**The module must arrive without its own `vendor/`.** It contains
+`drupal/core`, and Drupal's test bootstrap scans the modules tree, so a
+symlinked checkout that has had `composer install` run in it gets a
+second copy of core autoloaded — which surfaces as the database driver
+failing to implement its own interface. Copy rather than symlink, or
+symlink a checkout that has no `vendor/`.
 
 Functional tests additionally need `SIMPLETEST_BASE_URL` and a web
 server; `php -S 127.0.0.1:8080 -t web web/.ht.router.php` is enough. CI
-does exactly this against Drupal 10.5 and 11.4 — see
+does all of this against the newest Drupal 10 and 11 — see
 `.github/workflows/qa.yml`.
-
-`drupal/core-dev` pins PHPUnit 11 on Drupal 11.4, while the module's own
-`require-dev` stays on PHPUnit 10 for the standalone unit run. That is
-deliberate: the two suites never share a `vendor/`.
 
 ### The fail-open gate
 

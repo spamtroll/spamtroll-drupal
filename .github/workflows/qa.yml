@@ -90,9 +90,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - drupal: '10.5'
+          # The newest release on each supported major, which is what a site
+          # running `composer update` today would get.
+          - drupal: '^10.5'
             php: '8.3'
-          - drupal: '11.4'
+          - drupal: '^11.4'
             php: '8.3'
 
     steps:
@@ -110,13 +112,13 @@ jobs:
 
       - name: Build a Drupal site
         run: |
-          composer create-project "drupal/recommended-project:^${{ matrix.drupal }}" site \
+          composer create-project "drupal/recommended-project:${{ matrix.drupal }}" site \
             --no-interaction --no-progress
           cd site
           # core-dev brings Mink and the TestTools extensions that
           # core/tests/bootstrap.php aliases; without it the bootstrap fatals.
           composer config --no-plugins allow-plugins.symfony/runtime false
-          composer require --dev "drupal/core-dev:^${{ matrix.drupal }}" -W \
+          composer require --dev "drupal/core-dev:${{ matrix.drupal }}" -W \
             --no-interaction --no-progress
 
       - name: Link the module into the site
@@ -125,17 +127,29 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/module" site/web/modules/custom/spamtroll
           cd site
           composer require spamtroll/php-sdk --no-interaction --no-progress
+          # The module must not carry its own vendor/ into the site: it
+          # contains drupal/core, and Drupal's test bootstrap scans the
+          # modules tree, so a second copy of core gets autoloaded and the
+          # database driver fails to satisfy its own interface. Nothing
+          # above installs it, and this keeps it that way.
+          test ! -d "$GITHUB_WORKSPACE/module/vendor"
 
+      # Core's own phpunit.xml.dist is used rather than one of ours. It is
+      # the only configuration that works across both branches: Drupal 10.5
+      # pins PHPUnit 9, which resolves testsuite directories relative to the
+      # working directory and rejects the 10.x schema, while Drupal 11.4
+      # pins PHPUnit 11. The test path is passed explicitly for the same
+      # reason.
       - name: Kernel tests
         working-directory: site
         env:
           SIMPLETEST_DB: sqlite://localhost/sites/default/files/.sqlite
           BROWSERTEST_OUTPUT_DIRECTORY: ${{ github.workspace }}/site/web/sites/simpletest/browser_output
+          SYMFONY_DEPRECATIONS_HELPER: weak
         run: |
           mkdir -p web/sites/default/files web/sites/simpletest/browser_output
-          php vendor/bin/phpunit \
-            -c web/modules/custom/spamtroll/phpunit.drupal.xml.dist \
-            --testsuite kernel
+          php vendor/bin/phpunit -c web/core \
+            web/modules/custom/spamtroll/tests/src/Kernel
 
       - name: Functional tests
         working-directory: site
@@ -143,12 +157,16 @@ jobs:
           SIMPLETEST_DB: sqlite://localhost/sites/default/files/.sqlite
           SIMPLETEST_BASE_URL: http://127.0.0.1:8080
           BROWSERTEST_OUTPUT_DIRECTORY: ${{ github.workspace }}/site/web/sites/simpletest/browser_output
+          SYMFONY_DEPRECATIONS_HELPER: weak
         run: |
+          if [ -z "$(ls -A web/modules/custom/spamtroll/tests/src/Functional/*.php 2>/dev/null)" ]; then
+            echo "No functional tests yet; skipping."
+            exit 0
+          fi
           php -S 127.0.0.1:8080 -t web web/.ht.router.php >/dev/null 2>&1 &
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:8080/core/install.php >/dev/null && break
             sleep 1
           done
-          php vendor/bin/phpunit \
-            -c web/modules/custom/spamtroll/phpunit.drupal.xml.dist \
-            --testsuite functional
+          php vendor/bin/phpunit -c web/core \
+            web/modules/custom/spamtroll/tests/src/Functional
