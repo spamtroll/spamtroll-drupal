@@ -83,6 +83,20 @@ final class DrupalHttpClient implements HttpClientInterface {
       $this->logger->warning('Spamtroll API transport failure: @msg', ['@msg' => $e->getMessage()]);
       throw ConnectionException::fromMessage($e->getMessage());
     }
+    catch (\Throwable $e) {
+      // HttpClientInterface's contract is that implementations translate
+      // network-level failures into ConnectionException. GuzzleException is an
+      // interface, and Guzzle raises things that do not implement it —
+      // MalformedUriException for a base URL like "http://" extends
+      // \InvalidArgumentException and nothing else. Without this arm such a
+      // throwable travels up through Client::dispatch(), which only catches
+      // ConnectionException, and out of hook_entity_presave().
+      $this->logger->warning('Spamtroll API transport failure (@class): @msg', [
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+      ]);
+      throw ConnectionException::fromMessage($e->getMessage());
+    }
 
     $status = $response->getStatusCode();
     $payload = (string) $response->getBody();

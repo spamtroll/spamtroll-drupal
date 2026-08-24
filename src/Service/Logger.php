@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Drupal\spamtroll\Service;
 
 use Drupal\Core\Database\Connection;
-use Drupal\Core\Database\DatabaseException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -40,8 +39,15 @@ class Logger {
         ])
         ->execute();
     }
-    catch (DatabaseException $e) {
-      $this->logger->warning('Could not record Spamtroll log entry: @msg', ['@msg' => $e->getMessage()]);
+    catch (\Throwable $e) {
+      // Deliberately \Throwable, not DatabaseException: a \PDOException that
+      // Drupal did not wrap, or an \InvalidArgumentException from the query
+      // builder after a half-applied hook_update_N, would otherwise travel
+      // back into hook_entity_presave() and roll the entity save back.
+      $this->logger->warning('Could not record Spamtroll log entry: @class: @msg', [
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+      ]);
     }
   }
 
@@ -63,8 +69,11 @@ class Logger {
         ->condition('created', $cutoff, '<')
         ->execute();
     }
-    catch (DatabaseException $e) {
-      $this->logger->warning('Could not prune Spamtroll log: @msg', ['@msg' => $e->getMessage()]);
+    catch (\Throwable $e) {
+      $this->logger->warning('Could not prune Spamtroll log: @class: @msg', [
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+      ]);
       return 0;
     }
   }
@@ -92,8 +101,11 @@ class Logger {
         is_array($rows) ? $rows : [],
       ));
     }
-    catch (DatabaseException $e) {
-      $this->logger->warning('Could not read Spamtroll log: @msg', ['@msg' => $e->getMessage()]);
+    catch (\Throwable $e) {
+      $this->logger->warning('Could not read Spamtroll log: @class: @msg', [
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+      ]);
       return [];
     }
   }

@@ -69,7 +69,7 @@ final class SettingsForm extends ConfigFormBase {
     // Quota-skipped notice. Only shown when at least one scan was
     // skipped because of HTTP 402 in the trailing 7 days, so a
     // healthy account never sees it.
-    $stats = Scanner::getQuotaSkippedStats(7);
+    $stats = $this->scanner->getQuotaSkippedStats(7);
     if ($stats['total'] > 0) {
       $usage = $stats['last_usage'];
       $current = isset($usage['current']) && is_numeric($usage['current']) ? (int) $usage['current'] : 0;

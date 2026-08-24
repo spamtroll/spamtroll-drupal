@@ -6,6 +6,7 @@ namespace Drupal\Tests\spamtroll\Unit;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
+use Drupal\Core\State\StateInterface;
 use Drupal\spamtroll\Service\ClientFactory;
 use Drupal\spamtroll\Service\LogEntry;
 use Drupal\spamtroll\Service\Logger as ScanLogger;
@@ -67,7 +68,14 @@ final class ScannerTest extends TestCase {
     $request_stack = new RequestStack();
     $request_stack->push(Request::create('/', 'POST', [], [], [], ['REMOTE_ADDR' => '203.0.113.7']));
 
-    return new Scanner($client_factory, $scan_logger, $config_factory, $logger, $request_stack);
+    return new Scanner(
+      $client_factory,
+      $scan_logger,
+      $config_factory,
+      $logger,
+      $request_stack,
+      $this->createMock(StateInterface::class),
+    );
   }
 
   /**
