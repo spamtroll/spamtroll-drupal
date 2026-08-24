@@ -6,13 +6,33 @@ on:
   pull_request:
 
 jobs:
-  qa:
-    name: PHP ${{ matrix.php }}
+  static:
+    name: Static analysis (PHP ${{ matrix.php }}, Drupal ${{ matrix.core }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3']
+        include:
+          # Not a plain PHP matrix, and please do not turn it back into one.
+          #
+          # Drupal 11 requires PHP >= 8.3 (drupal/core 11.x, "php": ">=8.3.0"),
+          # so on PHP 8.2 the only resolvable core is Drupal 10 — and every
+          # current Drupal 10 release pins sebastian/diff to ^4, which pins
+          # PHPUnit to 9.6, because PHPUnit 10.5 wants sebastian/diff ^5.1.1.
+          # Left to resolve freely on 8.2, Composer reports the sebastian/diff
+          # conflict rather than the PHP one, which is why this looks like a
+          # dependency problem and is actually a platform one.
+          #
+          # Both combinations are supported and both are tested here. The
+          # module's own require-dev allows "phpunit/phpunit": "^9.6 || ^10.5"
+          # for exactly this reason, and the test suite uses annotations
+          # rather than PHPUnit attributes so it runs under both.
+          - php: '8.2'
+            core: '^10'
+          - php: '8.3'
+            core: '^11'
+          - php: '8.4'
+            core: '^11'
 
     steps:
       - uses: actions/checkout@v4
@@ -21,11 +41,18 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
+          # drupal/core requires ext-gd on both majors.
+          extensions: gd
           coverage: none
           tools: composer:v2
 
-      - name: Install dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
+      - name: Install dependencies (Drupal ${{ matrix.core }})
+        # `update --with` rather than `install`: composer.lock is not
+        # committed, so there is nothing to install from, and the narrowing
+        # has to be applied at resolution time.
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress \
+            --with "drupal/core:${{ matrix.core }}"
 
       - name: PHP_CodeSniffer
         run: vendor/bin/phpcs
@@ -33,5 +60,174 @@ jobs:
       - name: PHPStan
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 
+  unit:
+    name: Unit (PHP ${{ matrix.php }}, Drupal ${{ matrix.core }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Not a plain PHP matrix, and please do not turn it back into one.
+          #
+          # Drupal 11 requires PHP >= 8.3 (drupal/core 11.x, "php": ">=8.3.0"),
+          # so on PHP 8.2 the only resolvable core is Drupal 10 — and every
+          # current Drupal 10 release pins sebastian/diff to ^4, which pins
+          # PHPUnit to 9.6, because PHPUnit 10.5 wants sebastian/diff ^5.1.1.
+          # Left to resolve freely on 8.2, Composer reports the sebastian/diff
+          # conflict rather than the PHP one, which is why this looks like a
+          # dependency problem and is actually a platform one.
+          #
+          # Both combinations are supported and both are tested here. The
+          # module's own require-dev allows "phpunit/phpunit": "^9.6 || ^10.5"
+          # for exactly this reason, and the test suite uses annotations
+          # rather than PHPUnit attributes so it runs under both.
+          - php: '8.2'
+            core: '^10'
+          - php: '8.3'
+            core: '^11'
+          - php: '8.4'
+            core: '^11'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          # drupal/core requires ext-gd on both majors.
+          extensions: gd
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies (Drupal ${{ matrix.core }})
+        # `update --with` rather than `install`: composer.lock is not
+        # committed, so there is nothing to install from, and the narrowing
+        # has to be applied at resolution time.
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress \
+            --with "drupal/core:${{ matrix.core }}"
+
       - name: PHPUnit (unit)
-        run: vendor/bin/phpunit tests/src/Unit --no-coverage
+        run: vendor/bin/phpunit --testsuite unit --no-coverage
+
+  failopen:
+    # Required check. The fail-open guarantee is the module's entire reason to
+    # exist: when the API is unreachable the site must keep accepting content.
+    # This job runs the same suite as `unit` but restricted to the group that
+    # encodes that guarantee, so a red run is unambiguous in the PR checks list
+    # even for changes that "do not touch the scanner". Never mark it
+    # continue-on-error.
+    name: Fail-open gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        # One combination on purpose: this is a required check, and a matrix
+        # would turn it into three check names in the branch protection rules.
+        # The `unit` job already runs these same tests on PHP 8.2 with Drupal
+        # 10 and on 8.4 with Drupal 11.
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress \
+            --with "drupal/core:^11"
+
+      - name: PHPUnit (fail-open group)
+        run: vendor/bin/phpunit --testsuite unit --group spamtroll_failopen --no-coverage
+
+  integration:
+    name: Drupal ${{ matrix.drupal }} (kernel + functional)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The newest release on each supported major, which is what a site
+          # running `composer update` today would get.
+          - drupal: '^10.5'
+            php: '8.3'
+          - drupal: '^11.4'
+            php: '8.3'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: module
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, gd
+          coverage: none
+          tools: composer:v2
+
+      - name: Build a Drupal site
+        run: |
+          composer create-project "drupal/recommended-project:${{ matrix.drupal }}" site \
+            --no-interaction --no-progress
+          cd site
+          # core-dev brings Mink and the TestTools extensions that
+          # core/tests/bootstrap.php aliases; without it the bootstrap fatals.
+          composer config --no-plugins allow-plugins.symfony/runtime false
+          composer require --dev "drupal/core-dev:${{ matrix.drupal }}" -W \
+            --no-interaction --no-progress
+
+      - name: Link the module into the site
+        run: |
+          mkdir -p site/web/modules/custom
+          ln -s "$GITHUB_WORKSPACE/module" site/web/modules/custom/spamtroll
+          cd site
+          composer require spamtroll/php-sdk --no-interaction --no-progress
+          # The module must not carry its own vendor/ into the site: it
+          # contains drupal/core, and Drupal's test bootstrap scans the
+          # modules tree, so a second copy of core gets autoloaded and the
+          # database driver fails to satisfy its own interface. Nothing
+          # above installs it, and this keeps it that way.
+          test ! -d "$GITHUB_WORKSPACE/module/vendor"
+
+      # Core's own phpunit.xml.dist is used rather than one of ours. It is
+      # the only configuration that works across both branches: Drupal 10.5
+      # pins PHPUnit 9, which resolves testsuite directories relative to the
+      # working directory and rejects the 10.x schema, while Drupal 11.4
+      # pins PHPUnit 11. The test path is passed explicitly for the same
+      # reason.
+      - name: Kernel tests
+        working-directory: site
+        env:
+          SIMPLETEST_DB: sqlite://localhost/sites/default/files/.sqlite
+          BROWSERTEST_OUTPUT_DIRECTORY: ${{ github.workspace }}/site/web/sites/simpletest/browser_output
+          SYMFONY_DEPRECATIONS_HELPER: weak
+        run: |
+          mkdir -p web/sites/default/files web/sites/simpletest/browser_output
+          php vendor/bin/phpunit -c web/core \
+            web/modules/custom/spamtroll/tests/src/Kernel
+
+      - name: Functional tests
+        working-directory: site
+        env:
+          SIMPLETEST_DB: sqlite://localhost/sites/default/files/.sqlite
+          SIMPLETEST_BASE_URL: http://127.0.0.1:8080
+          BROWSERTEST_OUTPUT_DIRECTORY: ${{ github.workspace }}/site/web/sites/simpletest/browser_output
+          SYMFONY_DEPRECATIONS_HELPER: weak
+        run: |
+          if [ -z "$(ls -A web/modules/custom/spamtroll/tests/src/Functional/*.php 2>/dev/null)" ]; then
+            echo "No functional tests yet; skipping."
+            exit 0
+          fi
+          php -S 127.0.0.1:8080 -t web web/.ht.router.php >/dev/null 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/core/install.php >/dev/null && break
+            sleep 1
+          done
+          php vendor/bin/phpunit -c web/core \
+            web/modules/custom/spamtroll/tests/src/Functional

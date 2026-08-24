@@ -1,11 +1,11 @@
 <?php
 
-declare(strict_types=1);
-
 /**
  * @file
  * Install, update and uninstall hooks for the Spamtroll module.
  */
+
+declare(strict_types=1);
 
 /**
  * Implements hook_schema().
@@ -49,7 +49,7 @@ function spamtroll_schema(): array {
         'default' => '',
       ],
       'score' => [
-        'description' => 'Normalized spam score in the range 0.0–1.0.',
+        'description' => 'Raw additive spam score as returned by the API, on the same open-ended scale as the thresholds in the Spamtroll dashboard.',
         'type' => 'float',
         'not null' => TRUE,
         'default' => 0,
@@ -99,4 +99,48 @@ function spamtroll_schema(): array {
   ];
 
   return $schema;
+}
+
+/**
+ * Clamp the HTTP timeout to the new 10-second ceiling.
+ */
+function spamtroll_update_10001(): string {
+  $config = \Drupal::configFactory()->getEditable('spamtroll.settings');
+  $timeout = (int) $config->get('timeout');
+
+  if ($timeout <= 10) {
+    return (string) t('Spamtroll: HTTP timeout left at @s s.', ['@s' => $timeout]);
+  }
+
+  // The scan is synchronous and runs inside the transaction of the entity
+  // save, so this value is time the visitor spends staring at a spinner. The
+  // settings form used to allow 60 s, which is long past the point where a
+  // browser or a load balancer gives up on the request anyway.
+  $config->set('timeout', 10)->save();
+
+  return (string) t('Spamtroll: HTTP timeout lowered from @old s to 10 s, the new maximum.', ['@old' => $timeout]);
+}
+
+/**
+ * Remove the local detection thresholds; the API decides.
+ */
+function spamtroll_update_10002(): string {
+  $config = \Drupal::configFactory()->getEditable('spamtroll.settings');
+  $spam = $config->get('spam_threshold');
+  $suspicious = $config->get('suspicious_threshold');
+
+  if ($spam === NULL && $suspicious === NULL) {
+    return (string) t('Spamtroll: no local thresholds to remove.');
+  }
+
+  $config->clear('spam_threshold')->clear('suspicious_threshold')->save();
+
+  // Existing spamtroll_log rows keep their normalised scores. Rewriting them
+  // is not possible: the normalisation clamps at 1.0, so every raw score at
+  // or above 30 collapsed to the same value and the original is gone. Rows
+  // written from now on carry the raw score.
+  return (string) t('Spamtroll: local thresholds (@spam / @suspicious) removed. The verdict now comes from the API, and the threshold is set per platform in the Spamtroll dashboard. Existing log rows keep their old normalised scores.', [
+    '@spam' => $spam ?? 'unset',
+    '@suspicious' => $suspicious ?? 'unset',
+  ]);
 }
