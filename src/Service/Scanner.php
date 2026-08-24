@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Drupal\spamtroll\Service;
 
-use Spamtroll\Sdk\Response\CheckSpamResponse;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\State\StateInterface;
 use Psr\Log\LoggerInterface;
 use Spamtroll\Sdk\Exception\SpamtrollException;
 use Spamtroll\Sdk\Request\CheckSpamRequest;
+use Spamtroll\Sdk\Response\CheckSpamResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
@@ -33,6 +34,7 @@ final class Scanner {
     private readonly ConfigFactoryInterface $configFactory,
     private readonly LoggerInterface $logger,
     private readonly RequestStack $requestStack,
+    private readonly StateInterface $state,
   ) {}
 
   /**
@@ -91,6 +93,14 @@ final class Scanner {
 
   /**
    * Performs the scan and translates the verdict into a CheckResult.
+   *
+   * This method is the fail-open boundary and it never throws. It is called,
+   * through EntityPresaveHook, from inside the transaction that
+   * SqlContentEntityStorage::save() opens; anything escaping here rolls that
+   * transaction back and loses the registration or the comment. The catch is
+   * on \Throwable rather than \Exception because core's own handler
+   * (SqlContentEntityStorage::save(), verified in 10.5.10 and 11.4.5) only
+   * catches \Exception, so an \Error would bypass it entirely.
    */
   private function scan(string $content, string $source, ?string $username, ?string $email): CheckResult {
     if (trim($content) === '') {
@@ -98,6 +108,11 @@ final class Scanner {
     }
 
     if (!$this->clientFactory->isConfigured()) {
+      if (!$this->clientFactory->hasValidApiUrl()) {
+        $this->logger->error('Spamtroll API base URL is not a usable http(s) URL — content (@source) allowed through unscanned.', [
+          '@source' => $source,
+        ]);
+      }
       return CheckResult::allow();
     }
 
@@ -112,41 +127,44 @@ final class Scanner {
         $username,
         $email,
       ));
+
+      // Quota exhausted on the API side. The plan ran out of daily
+      // scans — that's a billing condition, not spam. Record it for
+      // the admin dashboard panel and let the content through.
+      if ($response->httpCode === 402) {
+        $this->recordQuotaSkipped($response);
+        $this->logger->info('Spamtroll quota exceeded (@source) — message allowed through unscanned', [
+          '@source' => $source,
+        ]);
+        return CheckResult::allow();
+      }
+
+      if (!$response->success) {
+        $this->logger->warning('Spamtroll API returned an error (@source): @err', [
+          '@source' => $source,
+          '@err' => $response->error ?? 'unknown',
+        ]);
+        return CheckResult::allow();
+      }
+
+      $score = $response->getSpamScore();
+      $status = $this->statusFor($score);
+      $action = $this->actionFor($score);
+      $symbols = $response->getSymbols();
     }
-    catch (SpamtrollException $e) {
+    catch (\Throwable $e) {
       // Fail-open: allow the content through and log for diagnostics.
-      $this->logger->warning('Spamtroll scan failed (@source) — allowing content through: @msg', [
+      $this->logger->warning('Spamtroll scan failed (@source) — allowing content through: @class: @msg @file:@line', [
         '@source' => $source,
+        '@class' => get_class($e),
         '@msg' => $e->getMessage(),
+        '@file' => $e->getFile(),
+        '@line' => $e->getLine(),
       ]);
       return CheckResult::allow();
     }
 
-    // Quota exhausted on the API side. The plan ran out of daily
-    // scans — that's a billing condition, not spam. Record it for
-    // the admin dashboard panel and let the content through.
-    if ($response->httpCode === 402) {
-      $this->recordQuotaSkipped($response);
-      $this->logger->info('Spamtroll quota exceeded (@source) — message allowed through unscanned', [
-        '@source' => $source,
-      ]);
-      return CheckResult::allow();
-    }
-
-    if (!$response->success) {
-      $this->logger->warning('Spamtroll API returned an error (@source): @err', [
-        '@source' => $source,
-        '@err' => $response->error ?? 'unknown',
-      ]);
-      return CheckResult::allow();
-    }
-
-    $score = $response->getSpamScore();
-    $status = $this->statusFor($score);
-    $action = $this->actionFor($score);
-    $symbols = $response->getSymbols();
-
-    $this->scanLogger->log(new LogEntry(
+    $this->safeLog(new LogEntry(
       source: $source,
       status: $status,
       action: $action,
@@ -159,6 +177,28 @@ final class Scanner {
     ));
 
     return new CheckResult($action, $score, $status, $symbols);
+  }
+
+  /**
+   * Writes a log row, never letting a storage failure reach the caller.
+   *
+   * Logger::log() has its own guard, but this one is what makes the guarantee
+   * structural: a future logger, or a decorator installed by another module,
+   * cannot turn bookkeeping into a lost comment.
+   *
+   * @param \Drupal\spamtroll\Service\LogEntry $entry
+   *   The row to persist.
+   */
+  private function safeLog(LogEntry $entry): void {
+    try {
+      $this->scanLogger->log($entry);
+    }
+    catch (\Throwable $e) {
+      $this->logger->warning('Could not record Spamtroll scan: @class: @msg', [
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+      ]);
+    }
   }
 
   /**
@@ -205,10 +245,12 @@ final class Scanner {
    * the most recent usage block from the API. Drupal\Core\State is the
    * idiomatic place for "small dynamic data not part of config" and keeps us
    * from minting a new schema for what is essentially a counter.
+   *
+   * @param \Spamtroll\Sdk\Response\CheckSpamResponse $response
+   *   The 402 response carrying the usage block.
    */
   private function recordQuotaSkipped(CheckSpamResponse $response): void {
-    $state = \Drupal::state();
-    $stored = $state->get('spamtroll.quota_skipped_log', []);
+    $stored = $this->state->get('spamtroll.quota_skipped_log', []);
     if (!is_array($stored)) {
       $stored = [];
     }
@@ -223,8 +265,8 @@ final class Scanner {
       }
     }
 
-    $usage = method_exists($response, 'getQuotaUsage') ? $response->getQuotaUsage() : [];
-    $state->set('spamtroll.quota_skipped_log', [
+    $usage = $response->getQuotaUsage();
+    $this->state->set('spamtroll.quota_skipped_log', [
       'days' => $byDay,
       'last_at' => time(),
       'last_usage' => is_array($usage) ? $usage : [],
@@ -237,11 +279,14 @@ final class Scanner {
    * Surfaces "X messages skipped because the daily quota was exhausted,
    * upgrade your plan".
    *
+   * @param int $days
+   *   Size of the trailing window, in days.
+   *
    * @return array{total: int, today: int, days: array<string,int>, last_usage: array<string,mixed>, last_at: int}
    *   Aggregated counts over the trailing window.
    */
-  public static function getQuotaSkippedStats(int $days = 7): array {
-    $stored = \Drupal::state()->get('spamtroll.quota_skipped_log', []);
+  public function getQuotaSkippedStats(int $days = 7): array {
+    $stored = $this->state->get('spamtroll.quota_skipped_log', []);
     if (!is_array($stored)) {
       $stored = [];
     }

@@ -29,6 +29,7 @@ services:
       - '@config.factory'
       - '@logger.channel.spamtroll'
       - '@request_stack'
+      - '@state'
 
   spamtroll.entity_presave_hook:
     class: Drupal\spamtroll\Hook\EntityPresaveHook
