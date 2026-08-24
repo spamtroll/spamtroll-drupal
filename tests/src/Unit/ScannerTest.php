@@ -7,17 +7,19 @@ namespace Drupal\Tests\spamtroll\Unit;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\State\StateInterface;
+use Drupal\spamtroll\Service\CircuitBreaker;
 use Drupal\spamtroll\Service\ClientFactory;
 use Drupal\spamtroll\Service\LogEntry;
 use Drupal\spamtroll\Service\Logger as ScanLogger;
 use Drupal\spamtroll\Service\Scanner;
+use Drupal\Tests\spamtroll\Support\ArrayState;
+use Drupal\Tests\spamtroll\Support\RecordingHttpClient;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Spamtroll\Sdk\Client;
 use Spamtroll\Sdk\ClientConfig;
 use Spamtroll\Sdk\Exception\ConnectionException;
-use Spamtroll\Sdk\Http\HttpClientInterface;
 use Spamtroll\Sdk\Http\HttpResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -31,7 +33,7 @@ final class ScannerTest extends TestCase {
    * Builds a Scanner around a stub HTTP client returning the given payload.
    */
   private function buildScanner(
-    HttpClientInterface $http,
+    RecordingHttpClient $http,
     LoggerInterface $logger = new NullLogger(),
     float $spam_threshold = 0.7,
     float $suspicious_threshold = 0.4,
@@ -75,6 +77,8 @@ final class ScannerTest extends TestCase {
       $logger,
       $request_stack,
       $this->createMock(StateInterface::class),
+      new CircuitBreaker(new ArrayState()),
+      $http,
     );
   }
 
@@ -82,44 +86,21 @@ final class ScannerTest extends TestCase {
    * Fail open when api key missing.
    */
   public function testFailOpenWhenApiKeyMissing(): void {
-    $http = new class() implements HttpClientInterface {
-      /**
-       * TRUE once send() was entered.
-       */
-      public bool $called = FALSE;
-
-      /**
-       * Send.
-       */
-      public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
-        $this->called = TRUE;
-        return new HttpResponse(200, '{}');
-      }
-
-    };
+    $http = new RecordingHttpClient([new HttpResponse(200, '{}')]);
 
     $scanner = $this->buildScanner($http, api_key: '');
     $result = $scanner->checkComment('buy cheap pills now', 'spammer', 'spam@example.com');
 
     self::assertSame(Scanner::ACTION_ALLOW, $result->action);
     self::assertSame(Scanner::STATUS_SAFE, $result->status);
-    self::assertFalse($http->called, 'HTTP must not be called without an API key.');
+    self::assertSame(0, $http->calls, 'HTTP must not be called without an API key.');
   }
 
   /**
    * Fail open on connection failure.
    */
   public function testFailOpenOnConnectionFailure(): void {
-    $http = new class() implements HttpClientInterface {
-
-      /**
-       * Send.
-       */
-      public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
-        throw ConnectionException::fromMessage('host unreachable');
-      }
-
-    };
+    $http = RecordingHttpClient::throwing(ConnectionException::fromMessage('host unreachable'));
 
     $scanner = $this->buildScanner($http);
     $result = $scanner->checkComment('hello world', 'alice', 'alice@example.com');
@@ -131,16 +112,7 @@ final class ScannerTest extends TestCase {
    * Fail open on http500.
    */
   public function testFailOpenOnHttp500(): void {
-    $http = new class() implements HttpClientInterface {
-
-      /**
-       * Send.
-       */
-      public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
-        return new HttpResponse(500, '{"error":"boom"}');
-      }
-
-    };
+    $http = new RecordingHttpClient([new HttpResponse(500, '{"error":"boom"}')]);
 
     // The SDK retries on 5xx — eventually it raises a ServerException
     // (a SpamtrollException) which the scanner must swallow.
@@ -226,27 +198,13 @@ final class ScannerTest extends TestCase {
    * Empty content skips http.
    */
   public function testEmptyContentSkipsHttp(): void {
-    $http = new class() implements HttpClientInterface {
-      /**
-       * TRUE once send() was entered.
-       */
-      public bool $called = FALSE;
-
-      /**
-       * Send.
-       */
-      public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
-        $this->called = TRUE;
-        return new HttpResponse(200, '{}');
-      }
-
-    };
+    $http = new RecordingHttpClient([new HttpResponse(200, '{}')]);
 
     $scanner = $this->buildScanner($http);
     $result = $scanner->checkComment('   ', 'alice', 'alice@example.com');
 
     self::assertSame(Scanner::ACTION_ALLOW, $result->action);
-    self::assertFalse($http->called);
+    self::assertSame(0, $http->calls);
   }
 
   /**
@@ -262,16 +220,7 @@ final class ScannerTest extends TestCase {
    * Test connection reports failure on network error.
    */
   public function testTestConnectionReportsFailureOnNetworkError(): void {
-    $http = new class() implements HttpClientInterface {
-
-      /**
-       * Send.
-       */
-      public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
-        throw ConnectionException::fromMessage('dns failure');
-      }
-
-    };
+    $http = RecordingHttpClient::throwing(ConnectionException::fromMessage('dns failure'));
     $scanner = $this->buildScanner($http);
     self::assertFalse($scanner->testConnection());
   }
@@ -353,32 +302,11 @@ final class ScannerTest extends TestCase {
    * @param array<string, mixed> $payload
    *   Body the stub should return.
    *
-   * @return \Spamtroll\Sdk\Http\HttpClientInterface
+   * @return \Drupal\Tests\spamtroll\Support\RecordingHttpClient
    *   The stub client.
    */
-  private function staticHttp(array $payload): HttpClientInterface {
-    return new class($payload) implements HttpClientInterface {
-      /** @var array<string, mixed> */
-      private array $payload;
-
-      /**
-       * Constructs the stub.
-       *
-       * @param array<string, mixed> $payload
-       *   Body the stub should return.
-       */
-      public function __construct(array $payload) {
-        $this->payload = $payload;
-      }
-
-      /**
-       * Send.
-       */
-      public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
-        return new HttpResponse(200, (string) json_encode($this->payload));
-      }
-
-    };
+  private function staticHttp(array $payload): RecordingHttpClient {
+    return RecordingHttpClient::respondingWith(200, $payload);
   }
 
 }

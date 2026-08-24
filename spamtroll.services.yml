@@ -21,6 +21,11 @@ services:
       - '@database'
       - '@logger.channel.spamtroll'
 
+  spamtroll.circuit_breaker:
+    class: Drupal\spamtroll\Service\CircuitBreaker
+    arguments:
+      - '@state'
+
   spamtroll.scanner:
     class: Drupal\spamtroll\Service\Scanner
     arguments:
@@ -30,6 +35,8 @@ services:
       - '@logger.channel.spamtroll'
       - '@request_stack'
       - '@state'
+      - '@spamtroll.circuit_breaker'
+      - '@spamtroll.http_client'
 
   spamtroll.entity_presave_hook:
     class: Drupal\spamtroll\Hook\EntityPresaveHook

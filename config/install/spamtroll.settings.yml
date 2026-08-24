@@ -1,6 +1,6 @@
 api_key: ''
 api_url: 'https://api.spamtroll.io/api/v1'
-timeout: 5
+timeout: 3
 spam_threshold: 0.7
 suspicious_threshold: 0.4
 check_user_register: true

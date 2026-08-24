@@ -114,7 +114,8 @@ final class SettingsForm extends ConfigFormBase {
       '#title' => $this->t('HTTP timeout (seconds)'),
       '#default_value' => (int) $config->get('timeout'),
       '#min' => 1,
-      '#max' => 60,
+      '#max' => 10,
+      '#description' => $this->t('This is the whole budget for the visitor request. The scan runs while their registration or comment is being saved, so this is time they spend waiting. Once it is exceeded the content goes through unscanned.'),
       '#required' => TRUE,
     ];
 
