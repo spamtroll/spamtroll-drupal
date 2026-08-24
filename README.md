@@ -54,6 +54,31 @@ threshold, in one place.
 What the module still decides is what to *do* with each verdict — see
 **Actions** in the settings form.
 
+## Who gets scanned
+
+Not everyone. A scan costs the visitor latency and the site a unit of its
+daily quota, so it is only worth spending where the answer is not
+already known:
+
+| Skipped | Why |
+| --- | --- |
+| Anything run from the CLI — drush, migrations, cron from the shell | A bulk import would exhaust the rate limit and the daily quota in seconds, leaving real traffic unscanned. Set `$settings['spamtroll_scan_cli'] = TRUE;` to opt back in. |
+| Users with **Bypass Spamtroll screening** | For editors and other trusted roles. |
+| Users with `administer users` (accounts) | They are already authorised over the thing being created. |
+| Users with `administer comments` or `skip comment approval` | As above, for comments. |
+
+To switch scanning off entirely without uninstalling the module — during
+a migration, or while investigating an incident — add this to
+`settings.php`:
+
+```php
+$settings['spamtroll_disabled'] = TRUE;
+```
+
+It is deliberately not a configuration setting: it has to work when the
+database is the problem, and it must not be exported into `config/sync`
+and applied to another environment by accident.
+
 ## Activity log
 
 Scan results are recorded in the `spamtroll_log` table and exposed under

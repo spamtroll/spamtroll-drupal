@@ -2,3 +2,7 @@ administer spamtroll:
   title: 'Administer Spamtroll'
   description: 'Configure the Spamtroll anti-spam integration and view its activity log.'
   restrict access: true
+
+bypass spamtroll:
+  title: 'Bypass Spamtroll screening'
+  description: 'Content created by users with this permission is saved without being sent to the Spamtroll API. Intended for editors and other trusted roles whose submissions do not need screening.'
