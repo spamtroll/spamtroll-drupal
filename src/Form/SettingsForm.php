@@ -119,32 +119,6 @@ final class SettingsForm extends ConfigFormBase {
       '#required' => TRUE,
     ];
 
-    $form['thresholds'] = [
-      '#type' => 'details',
-      '#title' => $this->t('Detection thresholds'),
-      '#open' => TRUE,
-    ];
-    $form['thresholds']['spam_threshold'] = [
-      '#type' => 'number',
-      '#title' => $this->t('Spam threshold'),
-      '#default_value' => (float) $config->get('spam_threshold'),
-      '#min' => 0,
-      '#max' => 1,
-      '#step' => 0.05,
-      '#description' => $this->t('Scores at or above this value trigger the "spam" action.'),
-      '#required' => TRUE,
-    ];
-    $form['thresholds']['suspicious_threshold'] = [
-      '#type' => 'number',
-      '#title' => $this->t('Suspicious threshold'),
-      '#default_value' => (float) $config->get('suspicious_threshold'),
-      '#min' => 0,
-      '#max' => 1,
-      '#step' => 0.05,
-      '#description' => $this->t('Scores at or above this value trigger the "suspicious" action. Must be lower than the spam threshold.'),
-      '#required' => TRUE,
-    ];
-
     $form['scope'] = [
       '#type' => 'details',
       '#title' => $this->t('Scope'),
@@ -217,25 +191,6 @@ final class SettingsForm extends ConfigFormBase {
    * @param \Drupal\Core\Form\FormStateInterface $form_state
    *   The current state of the form.
    */
-  public function validateForm(array &$form, FormStateInterface $form_state): void {
-    $spam = (float) $form_state->getValue('spam_threshold');
-    $suspicious = (float) $form_state->getValue('suspicious_threshold');
-
-    if ($suspicious >= $spam) {
-      $form_state->setErrorByName('suspicious_threshold', $this->t('The suspicious threshold must be lower than the spam threshold.'));
-    }
-
-    parent::validateForm($form, $form_state);
-  }
-
-  /**
-   * {@inheritdoc}
-   *
-   * @param array<string, mixed> $form
-   *   The form structure.
-   * @param \Drupal\Core\Form\FormStateInterface $form_state
-   *   The current state of the form.
-   */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $config = $this->config('spamtroll.settings');
 
@@ -247,8 +202,6 @@ final class SettingsForm extends ConfigFormBase {
     $config
       ->set('api_url', (string) $form_state->getValue('api_url'))
       ->set('timeout', (int) $form_state->getValue('timeout'))
-      ->set('spam_threshold', (float) $form_state->getValue('spam_threshold'))
-      ->set('suspicious_threshold', (float) $form_state->getValue('suspicious_threshold'))
       ->set('check_user_register', (bool) $form_state->getValue('check_user_register'))
       ->set('check_comments', (bool) $form_state->getValue('check_comments'))
       ->set('action_blocked', (string) $form_state->getValue('action_blocked'))
