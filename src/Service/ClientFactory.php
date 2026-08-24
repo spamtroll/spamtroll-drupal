@@ -40,11 +40,19 @@ final class ClientFactory {
     $api_key = (string) $config->get('api_key');
     $timeout = (int) ($config->get('timeout') ?: ClientConfig::DEFAULT_TIMEOUT);
 
+    // One attempt, no backoff. The SDK's defaults are three attempts with a
+    // 0.5 s escalating sleep, which at the old 5 s timeout added up to 16.5
+    // seconds of a synchronous request spent inside an open database
+    // transaction — every registration and every comment, for as long as the
+    // API was unreachable. Retrying is a batch-job strategy; on a path a
+    // human is waiting on, and where the fallback is "let the content
+    // through" anyway, the second and third attempts buy nothing and cost
+    // the visitor, the connection pool and the PHP-FPM worker.
     $client_config = new ClientConfig(
       $api_url,
       $timeout,
-      ClientConfig::DEFAULT_MAX_RETRIES,
-      ClientConfig::DEFAULT_RETRY_BASE_DELAY_MS,
+      1,
+      0,
       'spamtroll-drupal/0.1.0',
     );
 

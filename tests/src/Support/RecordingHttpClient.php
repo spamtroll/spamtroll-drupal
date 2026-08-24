@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\spamtroll\Support;
 
-use Spamtroll\Sdk\Http\HttpClientInterface;
+use Drupal\spamtroll\Service\ObservableHttpClientInterface;
 use Spamtroll\Sdk\Http\HttpResponse;
 
 /**
@@ -21,7 +21,7 @@ use Spamtroll\Sdk\Http\HttpResponse;
  *  - $sleepSeconds lets a test spend wall-clock time inside send(), which is
  *    how the latency budget is measured without reaching for real sockets.
  */
-final class RecordingHttpClient implements HttpClientInterface {
+final class RecordingHttpClient implements ObservableHttpClientInterface {
 
   /**
    * Number of times send() was entered.
@@ -50,6 +50,18 @@ final class RecordingHttpClient implements HttpClientInterface {
    * Seconds to sleep inside send(), simulating a slow or blackholed endpoint.
    */
   private float $sleepSeconds;
+
+  /**
+   * Headers of the most recent response, keyed by lowercased name.
+   *
+   * @var array<string, string>
+   */
+  private array $lastHeaders = [];
+
+  /**
+   * Deadline handed down by the scanner, for assertions.
+   */
+  public ?float $deadline = NULL;
 
   /**
    * Constructs a RecordingHttpClient.
@@ -88,6 +100,20 @@ final class RecordingHttpClient implements HttpClientInterface {
   /**
    * {@inheritdoc}
    */
+  public function setDeadline(?float $deadline): void {
+    $this->deadline = $deadline;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getLastHeaders(): array {
+    return $this->lastHeaders;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
     $this->calls++;
     $this->requests[] = [
@@ -111,6 +137,8 @@ final class RecordingHttpClient implements HttpClientInterface {
     if ($outcome instanceof \Throwable) {
       throw $outcome;
     }
+
+    $this->lastHeaders = $outcome->headers;
 
     return $outcome;
   }

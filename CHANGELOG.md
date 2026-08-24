@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **The API key no longer survives a redirect to another host.** `Drupal\Core\Http\ClientFactory::fromOptions()` sets no `allow_redirects`, so Guzzle's default of five hops applied, and on a cross-origin hop Guzzle strips only `Authorization` and `Cookie` — `X-API-Key`, which is how the SDK authenticates, was not among them. An `api_url` pointing at a proxy or staging host that answers `302` handed the platform key to whatever the `Location` named. Platform keys are long-lived and can only be withdrawn by rotation, so the exposure was permanent. `DrupalHttpClient::send()` now sets `allow_redirects => FALSE`, matching what the SDK's own `CurlHttpClient` does with `CURLOPT_FOLLOWLOCATION`. This finding is not in the audit report.
+
+### Fixed
+- **An unreachable API cost the visitor 16.5 seconds per submission.** Three SDK attempts at the full timeout each, plus 1.5 s of backoff, synchronously, inside the open transaction of the entity save. The module was formally fail-open and practically a denial of service: the database connection pool and every PHP-FPM worker were held for the duration. The SDK client is now configured for a single attempt with no backoff, `connect_timeout` is capped at 2 s separately from the total budget, and `DrupalHttpClient` enforces a monotonic deadline so the bound cannot be lost by someone raising `maxRetries` later.
+
+### Added
+- `CircuitBreaker`: after a refusal the module stops asking. A `429` honours `Retry-After`, a `402` waits until the reported `reset_at`, a `401`/`403` waits five minutes, and three consecutive transport failures wait five minutes — while a single timeout does not open it, because one lost packet is not an outage. Repeating any of these requests cannot change the answer, and the scan fails open regardless, so the retries only made the visitor wait.
+- `RetryAfter`: parses both forms RFC 7231 allows, delta-seconds and HTTP-date, and clamps the result to [1 s, 1 h]. It deliberately refuses values `strtotime()` would happily misread, such as `-30` or `1.5`.
+- `ObservableHttpClientInterface`: lets the scanner read the last response's headers and set a deadline. `Client::dispatch()` reduces a response to `[success, code, decoded, error]`, so `Retry-After` and the `X-RateLimit-*` family were otherwise unreachable through `checkSpam()`.
+- `spamtroll_update_10001()` clamps an existing site's HTTP timeout to the new 10-second maximum.
+
+### Changed
+- Default HTTP timeout lowered from 5 s to 3 s, and the settings form's maximum from 60 s to 10 s, with a description saying plainly that this is time the visitor spends waiting.
+- A `403` from the API is now logged at error level rather than warning: a disabled account or platform leaves the site silently unprotected and does not heal on its own.
+
 ### Fixed
 - **A failing scan no longer destroys the submission it was screening.** `hook_entity_presave()` runs inside the transaction `SqlContentEntityStorage::save()` opens, so anything escaping it rolls the transaction back and raises `EntityStorageException` — the registration or comment is simply lost. `spamtroll_entity_presave()` and `spamtroll_cron()` are now wrapped in `try/catch (\Throwable)`, deliberately at the procedural level: the container lookup on the first line of the hook is outside anything the service layer could guard, and core's own handler only catches `\Exception`, so an `\Error` would bypass it entirely.
 - `Scanner::scan()` catches `\Throwable` instead of `SpamtrollException`, and the `try` block now covers the quota bookkeeping and the local log write, which both sat outside it.

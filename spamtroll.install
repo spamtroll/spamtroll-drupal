@@ -100,3 +100,23 @@ function spamtroll_schema(): array {
 
   return $schema;
 }
+
+/**
+ * Clamp the HTTP timeout to the new 10-second ceiling.
+ */
+function spamtroll_update_10001(): string {
+  $config = \Drupal::configFactory()->getEditable('spamtroll.settings');
+  $timeout = (int) $config->get('timeout');
+
+  if ($timeout <= 10) {
+    return (string) t('Spamtroll: HTTP timeout left at @s s.', ['@s' => $timeout]);
+  }
+
+  // The scan is synchronous and runs inside the transaction of the entity
+  // save, so this value is time the visitor spends staring at a spinner. The
+  // settings form used to allow 60 s, which is long past the point where a
+  // browser or a load balancer gives up on the request anyway.
+  $config->set('timeout', 10)->save();
+
+  return (string) t('Spamtroll: HTTP timeout lowered from @old s to 10 s, the new maximum.', ['@old' => $timeout]);
+}

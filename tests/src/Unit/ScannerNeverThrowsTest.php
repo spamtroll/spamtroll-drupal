@@ -7,11 +7,13 @@ namespace Drupal\Tests\spamtroll\Unit;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\State\StateInterface;
+use Drupal\spamtroll\Service\CircuitBreaker;
 use Drupal\spamtroll\Service\ClientFactory;
 use Drupal\spamtroll\Service\LogEntry;
 use Drupal\spamtroll\Service\Logger as ScanLogger;
 use Drupal\spamtroll\Service\Scanner;
 use Drupal\Tests\spamtroll\Support\ApiFixtures;
+use Drupal\Tests\spamtroll\Support\ArrayState;
 use Drupal\Tests\spamtroll\Support\RecordingHttpClient;
 use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -222,6 +224,8 @@ final class ScannerNeverThrowsTest extends TestCase {
       new NullLogger(),
       $requestStack,
       $state ?? $this->createMock(StateInterface::class),
+      new CircuitBreaker(new ArrayState()),
+      $http,
     );
   }
 

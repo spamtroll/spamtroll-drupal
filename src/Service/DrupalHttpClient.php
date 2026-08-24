@@ -12,7 +12,6 @@ use GuzzleHttp\Exception\RequestException;
 use Psr\Log\LoggerInterface;
 use Spamtroll\Sdk\Exception\ConnectionException;
 use Spamtroll\Sdk\Exception\TimeoutException;
-use Spamtroll\Sdk\Http\HttpClientInterface;
 use Spamtroll\Sdk\Http\HttpResponse;
 
 /**
@@ -22,12 +21,34 @@ use Spamtroll\Sdk\Http\HttpResponse;
  * SSL overrides, middlewares, and any project-level Guzzle handlers in
  * play for every API call.
  */
-final class DrupalHttpClient implements HttpClientInterface {
+final class DrupalHttpClient implements ObservableHttpClientInterface {
+
+  /**
+   * Longest the connect phase may take, in seconds.
+   *
+   * Connecting is either fast or hopeless. Giving it the whole budget means
+   * a blackholed host — a firewall that drops rather than refuses — spends
+   * every second the visitor is willing to wait on a TCP handshake that will
+   * never complete, leaving nothing for the response itself.
+   */
+  private const MAX_CONNECT_SECONDS = 2;
 
   /**
    * Guzzle client built from Drupal's HTTP client factory.
    */
   private ClientInterface $client;
+
+  /**
+   * Headers of the most recent response, keyed by lowercased name.
+   *
+   * @var array<string, string>
+   */
+  private array $lastHeaders = [];
+
+  /**
+   * Monotonic deadline in nanoseconds, or NULL when unbounded.
+   */
+  private ?float $deadline = NULL;
 
   public function __construct(
     ClientFactory $client_factory,
@@ -39,14 +60,60 @@ final class DrupalHttpClient implements HttpClientInterface {
   }
 
   /**
+   * Sets a hard wall-clock deadline for subsequent calls.
+   *
+   * The SDK's retry loop knows nothing but its own attempt counter, so an
+   * upper bound on total latency cannot be expressed by configuration alone:
+   * raise maxRetries later and the bound quietly disappears. Checking a
+   * monotonic deadline here makes the bound structural instead.
+   *
+   * @param float|null $deadline
+   *   A value from hrtime(TRUE), or NULL to remove the deadline.
+   */
+  public function setDeadline(?float $deadline): void {
+    $this->deadline = $deadline;
+  }
+
+  /**
+   * Headers of the most recent response.
+   *
+   * The SDK's Client::dispatch() reduces a response to
+   * [success, code, decoded, error] and drops the headers on the way, so
+   * Retry-After and the X-RateLimit-* family are unreachable through
+   * checkSpam(). Since this adapter is a container singleton and the same
+   * instance is handed to the SDK, the caller can read them from here
+   * immediately after the call, with no change to the SDK.
+   *
+   * @return array<string, string>
+   *   Header values keyed by lowercased name.
+   */
+  public function getLastHeaders(): array {
+    return $this->lastHeaders;
+  }
+
+  /**
    * {@inheritdoc}
    */
   public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
+    $this->lastHeaders = [];
+
+    if ($this->deadline !== NULL && hrtime(TRUE) >= $this->deadline) {
+      throw TimeoutException::afterSeconds($timeout);
+    }
+
     $options = [
       'headers' => $headers,
       'timeout' => $timeout,
-      'connect_timeout' => $timeout,
+      'connect_timeout' => min(self::MAX_CONNECT_SECONDS, $timeout),
       'http_errors' => FALSE,
+      // Drupal's ClientFactory::fromOptions() sets no 'allow_redirects', so
+      // Guzzle's default of five hops applies, and on a cross-origin hop it
+      // strips only Authorization and Cookie. X-API-Key is in neither list,
+      // so a 302 from a misconfigured api_url handed the platform key —
+      // long-lived, and revocable only by rotation — to whatever host the
+      // Location named. The SDK's own CurlHttpClient sets
+      // CURLOPT_FOLLOWLOCATION = false; this is the equivalent.
+      'allow_redirects' => FALSE,
     ];
 
     if ($method === 'POST' && $body !== NULL) {
@@ -100,8 +167,26 @@ final class DrupalHttpClient implements HttpClientInterface {
 
     $status = $response->getStatusCode();
     $payload = (string) $response->getBody();
+    $this->lastHeaders = self::flattenHeaders($response->getHeaders());
 
-    return new HttpResponse($status, $payload, []);
+    return new HttpResponse($status, $payload, $this->lastHeaders);
+  }
+
+  /**
+   * Collapses PSR-7's multi-value headers into lowercased single strings.
+   *
+   * @param array<string, array<int, string>> $headers
+   *   Headers as PSR-7 reports them.
+   *
+   * @return array<string, string>
+   *   Header values keyed by lowercased name.
+   */
+  private static function flattenHeaders(array $headers): array {
+    $flat = [];
+    foreach ($headers as $name => $values) {
+      $flat[strtolower((string) $name)] = implode(', ', array_map('strval', $values));
+    }
+    return $flat;
   }
 
 }

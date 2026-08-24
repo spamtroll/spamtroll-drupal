@@ -7,6 +7,7 @@ namespace Drupal\spamtroll\Service;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\State\StateInterface;
 use Psr\Log\LoggerInterface;
+use Spamtroll\Sdk\Exception\AuthenticationException;
 use Spamtroll\Sdk\Exception\SpamtrollException;
 use Spamtroll\Sdk\Request\CheckSpamRequest;
 use Spamtroll\Sdk\Response\CheckSpamResponse;
@@ -35,6 +36,8 @@ final class Scanner {
     private readonly LoggerInterface $logger,
     private readonly RequestStack $requestStack,
     private readonly StateInterface $state,
+    private readonly CircuitBreaker $circuitBreaker,
+    private readonly ObservableHttpClientInterface $httpClient,
   ) {}
 
   /**
@@ -83,6 +86,11 @@ final class Scanner {
 
     try {
       $response = $this->clientFactory->create()->testConnection();
+      if ($response->success) {
+        // An operator pressing the button and getting an answer is the
+        // clearest possible signal that the outage is over.
+        $this->circuitBreaker->recordSuccess();
+      }
       return $response->success;
     }
     catch (SpamtrollException $e) {
@@ -116,8 +124,24 @@ final class Scanner {
       return CheckResult::allow();
     }
 
+    // A short circuit costs nothing and saves the visitor the full budget.
+    // While the key is revoked, the quota is spent or the limiter is saying
+    // no, every request gets the same answer, and the scan fails open in any
+    // case — so repeating it only slows the submission down and holds the
+    // database transaction open while it does.
+    if ($this->circuitBreaker->isOpen()) {
+      $this->logger->info('Spamtroll circuit open (@reason) — content (@source) allowed through unscanned', [
+        '@reason' => $this->circuitBreaker->reason(),
+        '@source' => $source,
+      ]);
+      return CheckResult::allow();
+    }
+
     $request = $this->requestStack->getCurrentRequest();
     $ip = $request !== NULL ? $request->getClientIp() : NULL;
+
+    $timeout = (int) ($this->configFactory->get('spamtroll.settings')->get('timeout') ?: 3);
+    $this->httpClient->setDeadline(hrtime(TRUE) + ($timeout * 1_000_000_000));
 
     try {
       $response = $this->clientFactory->create()->checkSpam(new CheckSpamRequest(
@@ -133,13 +157,39 @@ final class Scanner {
       // the admin dashboard panel and let the content through.
       if ($response->httpCode === 402) {
         $this->recordQuotaSkipped($response);
+        $this->circuitBreaker->recordFailure(
+          CircuitBreaker::KIND_QUOTA,
+          self::secondsUntilQuotaReset($response->getQuotaUsage()),
+        );
         $this->logger->info('Spamtroll quota exceeded (@source) — message allowed through unscanned', [
           '@source' => $source,
         ]);
         return CheckResult::allow();
       }
 
+      if ($response->httpCode === 429) {
+        $this->circuitBreaker->recordFailure(
+          CircuitBreaker::KIND_RATE_LIMITED,
+          RetryAfter::parse($this->httpClient->getLastHeaders()['retry-after'] ?? NULL),
+        );
+        $this->logger->warning('Spamtroll rate limit hit (@source) — content allowed through unscanned', [
+          '@source' => $source,
+        ]);
+        return CheckResult::allow();
+      }
+
       if (!$response->success) {
+        if ($response->httpCode === 403) {
+          // The account is suspended or the platform is switched off. Neither
+          // heals within a request, and both leave the site unprotected
+          // silently — hence the error level and the recorded timestamp.
+          $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_AUTH);
+          $this->logger->error('Spamtroll refused the request (@source): the account or platform is disabled.', [
+            '@source' => $source,
+          ]);
+          return CheckResult::allow();
+        }
+
         $this->logger->warning('Spamtroll API returned an error (@source): @err', [
           '@source' => $source,
           '@err' => $response->error ?? 'unknown',
@@ -147,13 +197,27 @@ final class Scanner {
         return CheckResult::allow();
       }
 
+      $this->circuitBreaker->recordSuccess();
+
       $score = $response->getSpamScore();
       $status = $this->statusFor($score);
       $action = $this->actionFor($score);
       $symbols = $response->getSymbols();
     }
+    catch (AuthenticationException $e) {
+      // 401. The SDK turns this into an exception rather than a response, so
+      // it has to be recognised by type, not by an error code — the backend
+      // has no INVALID_API_KEY code at all.
+      $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_AUTH);
+      $this->logger->error('Spamtroll rejected the API key (@source) — content allowed through unscanned: @msg', [
+        '@source' => $source,
+        '@msg' => $e->getMessage(),
+      ]);
+      return CheckResult::allow();
+    }
     catch (\Throwable $e) {
       // Fail-open: allow the content through and log for diagnostics.
+      $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_TRANSPORT);
       $this->logger->warning('Spamtroll scan failed (@source) — allowing content through: @class: @msg @file:@line', [
         '@source' => $source,
         '@class' => get_class($e),
@@ -162,6 +226,9 @@ final class Scanner {
         '@line' => $e->getLine(),
       ]);
       return CheckResult::allow();
+    }
+    finally {
+      $this->httpClient->setDeadline(NULL);
     }
 
     $this->safeLog(new LogEntry(
@@ -177,6 +244,34 @@ final class Scanner {
     ));
 
     return new CheckResult($action, $score, $status, $symbols);
+  }
+
+  /**
+   * Seconds until the daily quota resets, from the 402 usage block.
+   *
+   * The contract documents reset_at as UTC midnight in the
+   * 2006-01-02T15:04:05Z layout, but it is optional, so an unparseable or
+   * missing value has to fall back rather than open the circuit forever.
+   *
+   * @param array<string, mixed> $usage
+   *   The error.usage block from a 402 response.
+   *
+   * @return int|null
+   *   Seconds to wait, or NULL to use the default cooldown.
+   */
+  private static function secondsUntilQuotaReset(array $usage): ?int {
+    $resetAt = $usage['reset_at'] ?? NULL;
+    if (!is_string($resetAt) || $resetAt === '') {
+      return NULL;
+    }
+
+    $timestamp = strtotime($resetAt);
+    if ($timestamp === FALSE) {
+      return NULL;
+    }
+
+    $seconds = $timestamp - time();
+    return $seconds > 0 ? $seconds : NULL;
   }
 
   /**

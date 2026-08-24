@@ -35,7 +35,7 @@ final class SettingsFormTest extends KernelTestBase {
     $config = $this->config('spamtroll.settings');
     self::assertSame('', $config->get('api_key'));
     self::assertSame('https://api.spamtroll.io/api/v1', $config->get('api_url'));
-    self::assertSame(5, (int) $config->get('timeout'));
+    self::assertSame(3, (int) $config->get('timeout'));
     self::assertSame(0.7, (float) $config->get('spam_threshold'));
     self::assertSame(0.4, (float) $config->get('suspicious_threshold'));
     self::assertTrue((bool) $config->get('check_comments'));
