@@ -46,6 +46,7 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @return array<int, string>
+   *   Names of the config objects this form edits.
    */
   protected function getEditableConfigNames(): array {
     return ['spamtroll.settings'];
@@ -55,8 +56,12 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    *
    * @return array<string, mixed>
+   *   The built form structure.
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
     $config = $this->config('spamtroll.settings');
@@ -64,7 +69,7 @@ final class SettingsForm extends ConfigFormBase {
     // Quota-skipped notice. Only shown when at least one scan was
     // skipped because of HTTP 402 in the trailing 7 days, so a
     // healthy account never sees it.
-    $stats = \Drupal\spamtroll\Service\Scanner::getQuotaSkippedStats(7);
+    $stats = Scanner::getQuotaSkippedStats(7);
     if ($stats['total'] > 0) {
       $usage = $stats['last_usage'];
       $current = isset($usage['current']) && is_numeric($usage['current']) ? (int) $usage['current'] : 0;
@@ -73,14 +78,14 @@ final class SettingsForm extends ConfigFormBase {
       $form['quota_skipped'] = [
         '#type' => 'item',
         '#markup' => '<div class="messages messages--warning">'
-          . '<strong>' . $this->t('@n messages were not scanned in the last 7 days.', ['@n' => $stats['total']]) . '</strong><br />'
-          . $this->t('Your daily Spamtroll quota was reached, so the plugin let those messages through unscanned (fail-open). Last reading: @cur/@lim on the @plan plan.', [
-            '@cur' => $current,
-            '@lim' => $limit,
-            '@plan' => $plan,
-          ])
-          . ' <a href="https://spamtroll.io/dashboard/billing" target="_blank" rel="noopener">' . $this->t('Upgrade your plan →') . '</a>'
-          . '</div>',
+        . '<strong>' . $this->t('@n messages were not scanned in the last 7 days.', ['@n' => $stats['total']]) . '</strong><br />'
+        . $this->t('Your daily Spamtroll quota was reached, so the plugin let those messages through unscanned (fail-open). Last reading: @cur/@lim on the @plan plan.', [
+          '@cur' => $current,
+          '@lim' => $limit,
+          '@plan' => $plan,
+        ])
+        . ' <a href="https://spamtroll.io/dashboard/billing" target="_blank" rel="noopener">' . $this->t('Upgrade your plan →') . '</a>'
+        . '</div>',
       ];
     }
 
@@ -207,6 +212,9 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
     $spam = (float) $form_state->getValue('spam_threshold');
@@ -223,6 +231,9 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $config = $this->config('spamtroll.settings');
@@ -251,6 +262,9 @@ final class SettingsForm extends ConfigFormBase {
    * Submit handler for the "Test connection" button.
    *
    * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    */
   public function submitTestConnection(array &$form, FormStateInterface $form_state): void {
     if ($this->scanner->testConnection()) {

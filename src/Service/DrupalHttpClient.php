@@ -24,6 +24,9 @@ use Spamtroll\Sdk\Http\HttpResponse;
  */
 final class DrupalHttpClient implements HttpClientInterface {
 
+  /**
+   * Guzzle client built from Drupal's HTTP client factory.
+   */
   private ClientInterface $client;
 
   public function __construct(

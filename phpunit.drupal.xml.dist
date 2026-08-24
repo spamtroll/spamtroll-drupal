@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/10.5/phpunit.xsd"
+         bootstrap="tests/bootstrap.php"
+         colors="true"
+         cacheDirectory=".phpunit.cache"
+         beStrictAboutTestsThatDoNotTestAnything="true"
+         failOnWarning="true"
+         failOnRisky="true">
+    <!--
+      In-site configuration for the kernel and functional suites. Invoke it
+      from the Drupal project root, with the module available under the site:
+
+        SIMPLETEST_DB="sqlite://localhost/sites/default/files/.sqlite" \
+        SIMPLETEST_BASE_URL="http://127.0.0.1:8080" \
+        php vendor/bin/phpunit -c .../spamtroll/phpunit.drupal.xml.dist
+
+      The unit suite is intentionally absent: it runs from the module checkout
+      against phpunit.xml.dist and must not depend on a Drupal site.
+    -->
+    <php>
+        <ini name="error_reporting" value="-1"/>
+        <ini name="memory_limit" value="-1"/>
+        <env name="SIMPLETEST_BASE_URL" value=""/>
+        <env name="SIMPLETEST_DB" value=""/>
+        <env name="BROWSERTEST_OUTPUT_DIRECTORY" value=""/>
+        <!--
+          Core 11.4 itself still emits deprecations under PHP 8.4, so a strict
+          helper would fail on core's noise rather than on ours. Tighten this
+          once the module's own surface is deprecation-clean (plan stage 8).
+        -->
+        <env name="SYMFONY_DEPRECATIONS_HELPER" value="weak"/>
+    </php>
+    <testsuites>
+        <testsuite name="kernel">
+            <directory>tests/src/Kernel</directory>
+        </testsuite>
+        <testsuite name="functional">
+            <directory>tests/src/Functional</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

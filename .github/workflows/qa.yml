@@ -6,13 +6,13 @@ on:
   pull_request:
 
 jobs:
-  qa:
-    name: PHP ${{ matrix.php }}
+  static:
+    name: Static analysis (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3']
+        php: ['8.2', '8.3', '8.4']
 
     steps:
       - uses: actions/checkout@v4
@@ -33,5 +33,122 @@ jobs:
       - name: PHPStan
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 
+  unit:
+    name: Unit (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
       - name: PHPUnit (unit)
-        run: vendor/bin/phpunit tests/src/Unit --no-coverage
+        run: vendor/bin/phpunit --testsuite unit --no-coverage
+
+  failopen:
+    # Required check. The fail-open guarantee is the module's entire reason to
+    # exist: when the API is unreachable the site must keep accepting content.
+    # This job runs the same suite as `unit` but restricted to the group that
+    # encodes that guarantee, so a red run is unambiguous in the PR checks list
+    # even for changes that "do not touch the scanner". Never mark it
+    # continue-on-error.
+    name: Fail-open gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: PHPUnit (fail-open group)
+        run: vendor/bin/phpunit --testsuite unit --group spamtroll_failopen --no-coverage
+
+  integration:
+    name: Drupal ${{ matrix.drupal }} (kernel + functional)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - drupal: '10.5'
+            php: '8.3'
+          - drupal: '11.4'
+            php: '8.3'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: module
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, gd
+          coverage: none
+          tools: composer:v2
+
+      - name: Build a Drupal site
+        run: |
+          composer create-project "drupal/recommended-project:^${{ matrix.drupal }}" site \
+            --no-interaction --no-progress
+          cd site
+          # core-dev brings Mink and the TestTools extensions that
+          # core/tests/bootstrap.php aliases; without it the bootstrap fatals.
+          composer config --no-plugins allow-plugins.symfony/runtime false
+          composer require --dev "drupal/core-dev:^${{ matrix.drupal }}" -W \
+            --no-interaction --no-progress
+
+      - name: Link the module into the site
+        run: |
+          mkdir -p site/web/modules/custom
+          ln -s "$GITHUB_WORKSPACE/module" site/web/modules/custom/spamtroll
+          cd site
+          composer require spamtroll/php-sdk --no-interaction --no-progress
+
+      - name: Kernel tests
+        working-directory: site
+        env:
+          SIMPLETEST_DB: sqlite://localhost/sites/default/files/.sqlite
+          BROWSERTEST_OUTPUT_DIRECTORY: ${{ github.workspace }}/site/web/sites/simpletest/browser_output
+        run: |
+          mkdir -p web/sites/default/files web/sites/simpletest/browser_output
+          php vendor/bin/phpunit \
+            -c web/modules/custom/spamtroll/phpunit.drupal.xml.dist \
+            --testsuite kernel
+
+      - name: Functional tests
+        working-directory: site
+        env:
+          SIMPLETEST_DB: sqlite://localhost/sites/default/files/.sqlite
+          SIMPLETEST_BASE_URL: http://127.0.0.1:8080
+          BROWSERTEST_OUTPUT_DIRECTORY: ${{ github.workspace }}/site/web/sites/simpletest/browser_output
+        run: |
+          php -S 127.0.0.1:8080 -t web web/.ht.router.php >/dev/null 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/core/install.php >/dev/null && break
+            sleep 1
+          done
+          php vendor/bin/phpunit \
+            -c web/modules/custom/spamtroll/phpunit.drupal.xml.dist \
+            --testsuite functional

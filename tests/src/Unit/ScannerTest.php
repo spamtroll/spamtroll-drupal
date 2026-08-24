@@ -70,10 +70,19 @@ final class ScannerTest extends TestCase {
     return new Scanner($client_factory, $scan_logger, $config_factory, $logger, $request_stack);
   }
 
+  /**
+   * Fail open when api key missing.
+   */
   public function testFailOpenWhenApiKeyMissing(): void {
     $http = new class() implements HttpClientInterface {
+      /**
+       * TRUE once send() was entered.
+       */
       public bool $called = FALSE;
 
+      /**
+       * Send.
+       */
       public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
         $this->called = TRUE;
         return new HttpResponse(200, '{}');
@@ -89,8 +98,15 @@ final class ScannerTest extends TestCase {
     self::assertFalse($http->called, 'HTTP must not be called without an API key.');
   }
 
+  /**
+   * Fail open on connection failure.
+   */
   public function testFailOpenOnConnectionFailure(): void {
     $http = new class() implements HttpClientInterface {
+
+      /**
+       * Send.
+       */
       public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
         throw ConnectionException::fromMessage('host unreachable');
       }
@@ -103,8 +119,15 @@ final class ScannerTest extends TestCase {
     self::assertSame(Scanner::ACTION_ALLOW, $result->action);
   }
 
+  /**
+   * Fail open on http500.
+   */
   public function testFailOpenOnHttp500(): void {
     $http = new class() implements HttpClientInterface {
+
+      /**
+       * Send.
+       */
       public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
         return new HttpResponse(500, '{"error":"boom"}');
       }
@@ -119,6 +142,9 @@ final class ScannerTest extends TestCase {
     self::assertSame(Scanner::ACTION_ALLOW, $result->action);
   }
 
+  /**
+   * High score maps to block.
+   */
   public function testHighScoreMapsToBlock(): void {
     // Raw 25 / denominator 30 = 0.83 → above default 0.7 spam threshold.
     $http = $this->staticHttp([
@@ -147,6 +173,9 @@ final class ScannerTest extends TestCase {
     self::assertSame(['BAYES_99', 'URI_BL'], $entry->symbols);
   }
 
+  /**
+   * Suspicious score maps to moderate.
+   */
   public function testSuspiciousScoreMapsToModerate(): void {
     // Raw 15 / 30 = 0.5 → between 0.4 and 0.7 → suspicious.
     $http = $this->staticHttp([
@@ -165,6 +194,9 @@ final class ScannerTest extends TestCase {
     self::assertSame(Scanner::STATUS_SUSPICIOUS, $result->status);
   }
 
+  /**
+   * Low score maps to allow.
+   */
   public function testLowScoreMapsToAllow(): void {
     $http = $this->staticHttp([
       'success' => TRUE,
@@ -182,10 +214,19 @@ final class ScannerTest extends TestCase {
     self::assertSame(Scanner::STATUS_SAFE, $result->status);
   }
 
+  /**
+   * Empty content skips http.
+   */
   public function testEmptyContentSkipsHttp(): void {
     $http = new class() implements HttpClientInterface {
+      /**
+       * TRUE once send() was entered.
+       */
       public bool $called = FALSE;
 
+      /**
+       * Send.
+       */
       public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
         $this->called = TRUE;
         return new HttpResponse(200, '{}');
@@ -200,14 +241,24 @@ final class ScannerTest extends TestCase {
     self::assertFalse($http->called);
   }
 
+  /**
+   * Test connection reports success.
+   */
   public function testTestConnectionReportsSuccess(): void {
     $http = $this->staticHttp(['success' => TRUE, 'data' => ['ok' => TRUE]]);
     $scanner = $this->buildScanner($http);
     self::assertTrue($scanner->testConnection());
   }
 
+  /**
+   * Test connection reports failure on network error.
+   */
   public function testTestConnectionReportsFailureOnNetworkError(): void {
     $http = new class() implements HttpClientInterface {
+
+      /**
+       * Send.
+       */
       public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
         throw ConnectionException::fromMessage('dns failure');
       }
@@ -217,6 +268,9 @@ final class ScannerTest extends TestCase {
     self::assertFalse($scanner->testConnection());
   }
 
+  /**
+   * Test connection fails without api key.
+   */
   public function testTestConnectionFailsWithoutApiKey(): void {
     $http = $this->staticHttp([]);
     $scanner = $this->buildScanner($http, api_key: '');
@@ -261,14 +315,23 @@ final class ScannerTest extends TestCase {
         // Skip parent constructor; we don't need a real DB connection.
       }
 
+      /**
+       * Log.
+       */
       public function log(LogEntry $entry): void {
         $this->entries[] = $entry;
       }
 
+      /**
+       * Cleanup.
+       */
       public function cleanup(int $days): int {
         return 0;
       }
 
+      /**
+       * Recent.
+       */
       public function recent(int $limit = 100): array {
         return [];
       }
@@ -280,6 +343,10 @@ final class ScannerTest extends TestCase {
    * Tiny helper: an HTTP client that always returns the JSON-encoded payload.
    *
    * @param array<string, mixed> $payload
+   *   Body the stub should return.
+   *
+   * @return \Spamtroll\Sdk\Http\HttpClientInterface
+   *   The stub client.
    */
   private function staticHttp(array $payload): HttpClientInterface {
     return new class($payload) implements HttpClientInterface {
@@ -287,12 +354,18 @@ final class ScannerTest extends TestCase {
       private array $payload;
 
       /**
+       * Constructs the stub.
+       *
        * @param array<string, mixed> $payload
+       *   Body the stub should return.
        */
       public function __construct(array $payload) {
         $this->payload = $payload;
       }
 
+      /**
+       * Send.
+       */
       public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse {
         return new HttpResponse(200, (string) json_encode($this->payload));
       }

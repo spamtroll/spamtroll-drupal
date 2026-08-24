@@ -10,6 +10,8 @@ namespace Drupal\spamtroll\Service;
 final class CheckResult {
 
   /**
+   * Constructs a CheckResult.
+   *
    * @param string $action
    *   One of Scanner::ACTION_*.
    * @param float $score
@@ -33,10 +35,16 @@ final class CheckResult {
     return new self(Scanner::ACTION_ALLOW, 0.0, Scanner::STATUS_SAFE, []);
   }
 
+  /**
+   * TRUE when the content should be rejected outright.
+   */
   public function isBlocked(): bool {
     return $this->action === Scanner::ACTION_BLOCK;
   }
 
+  /**
+   * TRUE when the content should be held for moderation.
+   */
   public function isModerated(): bool {
     return $this->action === Scanner::ACTION_MODERATE;
   }

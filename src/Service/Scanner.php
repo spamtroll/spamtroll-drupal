@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\spamtroll\Service;
 
+use Spamtroll\Sdk\Response\CheckSpamResponse;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Psr\Log\LoggerInterface;
 use Spamtroll\Sdk\Exception\SpamtrollException;
@@ -198,14 +199,14 @@ final class Scanner {
   }
 
   /**
-   * Records a quota-exhausted scan in Drupal state. Storage is a
-   * single state key with per-day counts pruned to 30 days plus the
-   * most recent usage block from the API. Drupal\Core\State is the
-   * idiomatic place for "small dynamic data not part of config" and
-   * keeps us from minting a new schema for what is essentially a
-   * counter.
+   * Records a quota-exhausted scan in Drupal state.
+   *
+   * Storage is a single state key with per-day counts pruned to 30 days plus
+   * the most recent usage block from the API. Drupal\Core\State is the
+   * idiomatic place for "small dynamic data not part of config" and keeps us
+   * from minting a new schema for what is essentially a counter.
    */
-  private function recordQuotaSkipped(\Spamtroll\Sdk\Response\CheckSpamResponse $response): void {
+  private function recordQuotaSkipped(CheckSpamResponse $response): void {
     $state = \Drupal::state();
     $stored = $state->get('spamtroll.quota_skipped_log', []);
     if (!is_array($stored)) {
@@ -231,10 +232,13 @@ final class Scanner {
   }
 
   /**
-   * Public accessor for the admin-form panel that surfaces "X messages
-   * skipped because daily quota exhausted, upgrade your plan".
+   * Statistics for the admin-form quota panel.
+   *
+   * Surfaces "X messages skipped because the daily quota was exhausted,
+   * upgrade your plan".
    *
    * @return array{total: int, today: int, days: array<string,int>, last_usage: array<string,mixed>, last_at: int}
+   *   Aggregated counts over the trailing window.
    */
   public static function getQuotaSkippedStats(int $days = 7): array {
     $stored = \Drupal::state()->get('spamtroll.quota_skipped_log', []);
