@@ -6,6 +6,7 @@ namespace Drupal\Tests\spamtroll\Unit;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
+use Drupal\spamtroll\Service\ActionMap;
 use Drupal\spamtroll\Service\CircuitBreaker;
 use Drupal\spamtroll\Service\ClientFactory;
 use Drupal\spamtroll\Service\LogEntry;
@@ -147,17 +148,81 @@ final class ScannerStatusMappingTest extends TestCase {
   }
 
   /**
+   * The two combinations the module used to get exactly backwards.
+   *
+   * Measured against the pre-fix code:
+   *
+   *   action_blocked = 'unpublish', verdict blocked
+   *     -> action 'unpublish', isBlocked() false, isModerated() false
+   *        so the caller did nothing and the spam was published
+   *
+   *   action_suspicious = 'allow', verdict suspicious
+   *     -> action 'moderate', isModerated() true
+   *        so a legitimate visitor's account was blocked
+   *
+   * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+   *   Rows of [status, action_blocked, action_suspicious, expected action].
+   */
+  public static function configuredActions(): array {
+    return [
+      'spam, held for moderation' => ['blocked', 'unpublish', 'unpublish', Scanner::ACTION_MODERATE],
+      'spam, rejected' => ['blocked', 'block', 'unpublish', Scanner::ACTION_BLOCK],
+      'spam, log only' => ['blocked', 'allow', 'unpublish', Scanner::ACTION_ALLOW],
+      'suspicious, log only' => ['suspicious', 'block', 'allow', Scanner::ACTION_ALLOW],
+      'suspicious, held' => ['suspicious', 'block', 'unpublish', Scanner::ACTION_MODERATE],
+      'suspicious, rejected' => ['suspicious', 'unpublish', 'block', Scanner::ACTION_BLOCK],
+    ];
+  }
+
+  /**
+   * The configured action is the one that happens.
+   *
+   * @param string $status
+   *   Verdict the API returns.
+   * @param string $blocked
+   *   Value of action_blocked.
+   * @param string $suspicious
+   *   Value of action_suspicious.
+   * @param string $expected
+   *   Action the module must take.
+   */
+  #[DataProvider('configuredActions')]
+  public function testConfiguredActionIsTheOneTaken(string $status, string $blocked, string $suspicious, string $expected): void {
+    $scanner = $this->buildScanner(
+      ApiFixtures::verdictBody($status, 25.0),
+      $this->recordingScanLogger(),
+      $blocked,
+      $suspicious,
+    );
+
+    $verdict = $scanner->checkComment('payload', 'alice', 'alice@example.com');
+
+    self::assertSame($expected, $verdict->action);
+    self::assertSame($expected === Scanner::ACTION_BLOCK, $verdict->isBlocked());
+    self::assertSame($expected === Scanner::ACTION_MODERATE, $verdict->isModerated());
+  }
+
+  /**
    * Builds a scanner answering with the given body.
    *
    * @param array<string, mixed> $body
    *   Response body.
    * @param \Drupal\spamtroll\Service\Logger $log
    *   Local log double.
+   * @param string $blocked
+   *   Value of action_blocked.
+   * @param string $suspicious
+   *   Value of action_suspicious.
    *
    * @return \Drupal\spamtroll\Service\Scanner
    *   The scanner under test.
    */
-  private function buildScanner(array $body, ScanLogger $log): Scanner {
+  private function buildScanner(
+    array $body,
+    ScanLogger $log,
+    string $blocked = 'block',
+    string $suspicious = 'unpublish',
+  ): Scanner {
     $http = new RecordingHttpClient([new HttpResponse(200, (string) json_encode($body))]);
 
     $config = $this->createMock(ImmutableConfig::class);
@@ -165,8 +230,8 @@ final class ScannerStatusMappingTest extends TestCase {
       'api_key' => 'st_live_secret',
       'api_url' => 'https://api.spamtroll.io/api/v1',
       'timeout' => 3,
-      'action_blocked' => 'block',
-      'action_suspicious' => 'unpublish',
+      'action_blocked' => $blocked,
+      'action_suspicious' => $suspicious,
       default => NULL,
     });
     $configFactory = $this->createMock(ConfigFactoryInterface::class);
@@ -186,6 +251,7 @@ final class ScannerStatusMappingTest extends TestCase {
       $state,
       new CircuitBreaker($state),
       $http,
+      new ActionMap($configFactory),
     );
   }
 

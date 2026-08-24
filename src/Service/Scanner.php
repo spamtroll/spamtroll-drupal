@@ -16,18 +16,20 @@ use Symfony\Component\HttpFoundation\RequestStack;
 /**
  * Calls the Spamtroll API and turns the verdict into a local action.
  *
- * The scanner is fail-open: any API failure results in CheckResult with
- * action `allow` and the caller is expected to let the content through.
+ * The scanner is fail-open: any API failure produces a Verdict with action
+ * `allow` and the caller is expected to let the content through. That is a
+ * property of the Verdict type rather than a habit of this class — see
+ * Verdict's own docblock.
  */
 final class Scanner {
 
-  public const ACTION_ALLOW = 'allow';
-  public const ACTION_MODERATE = 'moderate';
-  public const ACTION_BLOCK = 'block';
+  public const ACTION_ALLOW = Verdict::ACTION_ALLOW;
+  public const ACTION_MODERATE = Verdict::ACTION_MODERATE;
+  public const ACTION_BLOCK = Verdict::ACTION_BLOCK;
 
-  public const STATUS_SAFE = 'safe';
-  public const STATUS_SUSPICIOUS = 'suspicious';
-  public const STATUS_BLOCKED = 'blocked';
+  public const STATUS_SAFE = Verdict::STATUS_SAFE;
+  public const STATUS_SUSPICIOUS = Verdict::STATUS_SUSPICIOUS;
+  public const STATUS_BLOCKED = Verdict::STATUS_BLOCKED;
 
   public function __construct(
     private readonly ClientFactory $clientFactory,
@@ -38,6 +40,7 @@ final class Scanner {
     private readonly StateInterface $state,
     private readonly CircuitBreaker $circuitBreaker,
     private readonly ObservableHttpClientInterface $httpClient,
+    private readonly ActionMap $actionMap,
   ) {}
 
   /**
@@ -50,10 +53,10 @@ final class Scanner {
    * @param string|null $extra
    *   Optional additional content (e.g. a "tell us about yourself" field).
    *
-   * @return \Drupal\spamtroll\Service\CheckResult
+   * @return \Drupal\spamtroll\Service\Verdict
    *   Verdict and supporting metadata.
    */
-  public function checkUserRegistration(string $username, string $email, ?string $extra = NULL): CheckResult {
+  public function checkUserRegistration(string $username, string $email, ?string $extra = NULL): Verdict {
     $content = trim($username . ' ' . $email . ' ' . ($extra ?? ''));
 
     return $this->scan(
@@ -67,7 +70,7 @@ final class Scanner {
   /**
    * Scans the body of a comment.
    */
-  public function checkComment(string $body, string $author = '', string $email = ''): CheckResult {
+  public function checkComment(string $body, string $author = '', string $email = ''): Verdict {
     return $this->scan(
       $body,
       CheckSpamRequest::SOURCE_COMMENT,
@@ -100,7 +103,7 @@ final class Scanner {
   }
 
   /**
-   * Performs the scan and translates the verdict into a CheckResult.
+   * Performs the scan and translates the API's verdict into an action.
    *
    * This method is the fail-open boundary and it never throws. It is called,
    * through EntityPresaveHook, from inside the transaction that
@@ -110,9 +113,9 @@ final class Scanner {
    * (SqlContentEntityStorage::save(), verified in 10.5.10 and 11.4.5) only
    * catches \Exception, so an \Error would bypass it entirely.
    */
-  private function scan(string $content, string $source, ?string $username, ?string $email): CheckResult {
+  private function scan(string $content, string $source, ?string $username, ?string $email): Verdict {
     if (trim($content) === '') {
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_EMPTY_CONTENT);
     }
 
     if (!$this->clientFactory->isConfigured()) {
@@ -120,8 +123,9 @@ final class Scanner {
         $this->logger->error('Spamtroll API base URL is not a usable http(s) URL — content (@source) allowed through unscanned.', [
           '@source' => $source,
         ]);
+        return Verdict::allow(Verdict::REASON_BAD_CONFIG);
       }
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_NOT_CONFIGURED);
     }
 
     // A short circuit costs nothing and saves the visitor the full budget.
@@ -134,7 +138,7 @@ final class Scanner {
         '@reason' => $this->circuitBreaker->reason(),
         '@source' => $source,
       ]);
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_BREAKER_OPEN);
     }
 
     $request = $this->requestStack->getCurrentRequest();
@@ -164,7 +168,7 @@ final class Scanner {
         $this->logger->info('Spamtroll quota exceeded (@source) — message allowed through unscanned', [
           '@source' => $source,
         ]);
-        return CheckResult::allow();
+        return Verdict::allow(Verdict::REASON_QUOTA);
       }
 
       if ($response->httpCode === 429) {
@@ -175,7 +179,7 @@ final class Scanner {
         $this->logger->warning('Spamtroll rate limit hit (@source) — content allowed through unscanned', [
           '@source' => $source,
         ]);
-        return CheckResult::allow();
+        return Verdict::allow(Verdict::REASON_RATE_LIMITED);
       }
 
       if (!$response->success) {
@@ -187,14 +191,14 @@ final class Scanner {
           $this->logger->error('Spamtroll refused the request (@source): the account or platform is disabled.', [
             '@source' => $source,
           ]);
-          return CheckResult::allow();
+          return Verdict::allow(Verdict::REASON_AUTH_ERROR);
         }
 
         $this->logger->warning('Spamtroll API returned an error (@source): @err', [
           '@source' => $source,
           '@err' => $response->error ?? 'unknown',
         ]);
-        return CheckResult::allow();
+        return Verdict::allow(Verdict::REASON_API_ERROR);
       }
 
       $this->circuitBreaker->recordSuccess();
@@ -208,10 +212,7 @@ final class Scanner {
       // also unfixable from the outside: the backend lets a platform
       // override its own threshold, so lowering it in the dashboard changed
       // what the API returned and nothing about what the site did.
-      $status = $response->getStatus();
-      $action = $this->actionFor($status);
-      $score = $response->getRawSpamScore();
-      $symbols = $response->getSymbols();
+      $verdict = Verdict::fromResponse($response, $this->actionMap);
     }
     catch (AuthenticationException $e) {
       // 401. The SDK turns this into an exception rather than a response, so
@@ -222,7 +223,7 @@ final class Scanner {
         '@source' => $source,
         '@msg' => $e->getMessage(),
       ]);
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_AUTH_ERROR);
     }
     catch (\Throwable $e) {
       // Fail-open: allow the content through and log for diagnostics.
@@ -234,7 +235,7 @@ final class Scanner {
         '@file' => $e->getFile(),
         '@line' => $e->getLine(),
       ]);
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_TRANSPORT_ERROR);
     }
     finally {
       $this->httpClient->setDeadline(NULL);
@@ -242,17 +243,17 @@ final class Scanner {
 
     $this->safeLog(new LogEntry(
       source: $source,
-      status: $status,
-      action: $action,
-      score: $score,
+      status: $verdict->status,
+      action: $verdict->action,
+      score: $verdict->rawScore,
       contentHash: md5($content),
       ip: $ip ?? '',
       email: $email ?? '',
       username: $username ?? '',
-      symbols: $symbols,
+      symbols: $verdict->symbols,
     ));
 
-    return new CheckResult($action, $score, $status, $symbols);
+    return $verdict;
   }
 
   /**
@@ -303,37 +304,6 @@ final class Scanner {
         '@msg' => $e->getMessage(),
       ]);
     }
-  }
-
-  /**
-   * Returns the configured local action for a backend verdict.
-   *
-   * The default arm is deliberate rather than defensive. CheckSpamResponse
-   * ::getStatus() already returns 'safe' when the field is missing, and a
-   * status this version of the module has never heard of is exactly the
-   * situation where guessing would be worse than letting the content
-   * through: a newer backend introducing a fourth verdict must not make an
-   * older site start blocking registrations on a word it cannot interpret.
-   *
-   * @param string $status
-   *   The verdict the API returned.
-   *
-   * @return string
-   *   One of the ACTION_* constants.
-   */
-  private function actionFor(string $status): string {
-    $config = $this->configFactory->get('spamtroll.settings');
-
-    if ($status === self::STATUS_BLOCKED) {
-      return (string) ($config->get('action_blocked') ?: self::ACTION_BLOCK);
-    }
-
-    if ($status === self::STATUS_SUSPICIOUS) {
-      $action = (string) ($config->get('action_suspicious') ?: self::ACTION_MODERATE);
-      return $action === 'block' ? self::ACTION_BLOCK : self::ACTION_MODERATE;
-    }
-
-    return self::ACTION_ALLOW;
   }
 
   /**

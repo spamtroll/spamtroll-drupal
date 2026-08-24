@@ -7,6 +7,7 @@ namespace Drupal\Tests\spamtroll\Unit;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\Http\ClientFactory as DrupalClientFactory;
+use Drupal\spamtroll\Service\ActionMap;
 use Drupal\spamtroll\Service\CircuitBreaker;
 use Drupal\spamtroll\Service\ClientFactory;
 use Drupal\spamtroll\Service\DrupalHttpClient;
@@ -234,6 +235,7 @@ final class ScannerLatencyTest extends TestCase {
       $state,
       $breaker ?? new CircuitBreaker($state),
       $adapter,
+      new ActionMap($configFactory),
     );
   }
 
