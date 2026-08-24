@@ -49,7 +49,7 @@ function spamtroll_schema(): array {
         'default' => '',
       ],
       'score' => [
-        'description' => 'Normalized spam score in the range 0.0–1.0.',
+        'description' => 'Raw additive spam score as returned by the API, on the same open-ended scale as the thresholds in the Spamtroll dashboard.',
         'type' => 'float',
         'not null' => TRUE,
         'default' => 0,
@@ -119,4 +119,28 @@ function spamtroll_update_10001(): string {
   $config->set('timeout', 10)->save();
 
   return (string) t('Spamtroll: HTTP timeout lowered from @old s to 10 s, the new maximum.', ['@old' => $timeout]);
+}
+
+/**
+ * Remove the local detection thresholds; the API decides.
+ */
+function spamtroll_update_10002(): string {
+  $config = \Drupal::configFactory()->getEditable('spamtroll.settings');
+  $spam = $config->get('spam_threshold');
+  $suspicious = $config->get('suspicious_threshold');
+
+  if ($spam === NULL && $suspicious === NULL) {
+    return (string) t('Spamtroll: no local thresholds to remove.');
+  }
+
+  $config->clear('spam_threshold')->clear('suspicious_threshold')->save();
+
+  // Existing spamtroll_log rows keep their normalised scores. Rewriting them
+  // is not possible: the normalisation clamps at 1.0, so every raw score at
+  // or above 30 collapsed to the same value and the original is gone. Rows
+  // written from now on carry the raw score.
+  return (string) t('Spamtroll: local thresholds (@spam / @suspicious) removed. The verdict now comes from the API, and the threshold is set per platform in the Spamtroll dashboard. Existing log rows keep their old normalised scores.', [
+    '@spam' => $spam ?? 'unset',
+    '@suspicious' => $suspicious ?? 'unset',
+  ]);
 }

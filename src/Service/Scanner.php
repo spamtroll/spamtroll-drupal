@@ -199,9 +199,18 @@ final class Scanner {
 
       $this->circuitBreaker->recordSuccess();
 
-      $score = $response->getSpamScore();
-      $status = $this->statusFor($score);
-      $action = $this->actionFor($score);
+      // The backend's verdict, not a second opinion computed here. The
+      // module used to discard `status` and re-derive the decision from
+      // min(1.0, spam_score / 30) against local thresholds of 0.7 and 0.4,
+      // while the backend decides on the raw scale at 15.0 and 5.0 — a gap
+      // of 21.0 and 12.0. Content the API had marked `blocked` was merely
+      // held, and content marked `suspicious` was published. The gap was
+      // also unfixable from the outside: the backend lets a platform
+      // override its own threshold, so lowering it in the dashboard changed
+      // what the API returned and nothing about what the site did.
+      $status = $response->getStatus();
+      $action = $this->actionFor($status);
+      $score = $response->getRawSpamScore();
       $symbols = $response->getSymbols();
     }
     catch (AuthenticationException $e) {
@@ -297,40 +306,34 @@ final class Scanner {
   }
 
   /**
-   * Returns the local action for a normalized score.
+   * Returns the configured local action for a backend verdict.
+   *
+   * The default arm is deliberate rather than defensive. CheckSpamResponse
+   * ::getStatus() already returns 'safe' when the field is missing, and a
+   * status this version of the module has never heard of is exactly the
+   * situation where guessing would be worse than letting the content
+   * through: a newer backend introducing a fourth verdict must not make an
+   * older site start blocking registrations on a word it cannot interpret.
+   *
+   * @param string $status
+   *   The verdict the API returned.
+   *
+   * @return string
+   *   One of the ACTION_* constants.
    */
-  private function actionFor(float $score): string {
+  private function actionFor(string $status): string {
     $config = $this->configFactory->get('spamtroll.settings');
-    $spam_threshold = (float) ($config->get('spam_threshold') ?? 0.7);
-    $suspicious_threshold = (float) ($config->get('suspicious_threshold') ?? 0.4);
 
-    if ($score >= $spam_threshold) {
+    if ($status === self::STATUS_BLOCKED) {
       return (string) ($config->get('action_blocked') ?: self::ACTION_BLOCK);
     }
 
-    if ($score >= $suspicious_threshold) {
+    if ($status === self::STATUS_SUSPICIOUS) {
       $action = (string) ($config->get('action_suspicious') ?: self::ACTION_MODERATE);
       return $action === 'block' ? self::ACTION_BLOCK : self::ACTION_MODERATE;
     }
 
     return self::ACTION_ALLOW;
-  }
-
-  /**
-   * Returns the canonical status label for a normalized score.
-   */
-  private function statusFor(float $score): string {
-    $config = $this->configFactory->get('spamtroll.settings');
-    $spam_threshold = (float) ($config->get('spam_threshold') ?? 0.7);
-    $suspicious_threshold = (float) ($config->get('suspicious_threshold') ?? 0.4);
-
-    if ($score >= $spam_threshold) {
-      return self::STATUS_BLOCKED;
-    }
-    if ($score >= $suspicious_threshold) {
-      return self::STATUS_SUSPICIOUS;
-    }
-    return self::STATUS_SAFE;
   }
 
   /**

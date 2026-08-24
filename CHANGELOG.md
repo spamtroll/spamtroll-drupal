@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **BREAKING: the API's verdict now decides, and the local thresholds are gone.** The module used to discard the `status` field and recompute the decision from `min(1.0, spam_score / 30)` against local thresholds of 0.7 and 0.4, while the backend decides on the raw scale at 15.0 and 5.0 — a disagreement of 21.0 and 12.0. Content the API had explicitly marked `blocked` was merely held for moderation, and content marked `suspicious` was published. It was also unfixable from the dashboard: the backend lets a platform override its own threshold, so lowering it changed what the API returned and nothing about what the site did. `spam_threshold` and `suspicious_threshold` are removed from configuration, from the schema and from the settings form; `spamtroll_update_10002()` deletes them and reports their old values. Sites that had tuned them should set the equivalent per-platform threshold in the Spamtroll dashboard.
+- `spamtroll_log.score` now stores the raw additive score, on the same scale as the dashboard, instead of the rescaled 0.0–1.0 value the column's description had wrongly claimed. Existing rows keep their old values; they cannot be converted, because the normalisation clamped at 1.0 and collapsed every raw score at or above 30 into the same number.
+- An unrecognised `status` allows the content through. A newer backend introducing a fourth verdict must not make an older site start blocking on a word it cannot interpret.
+
 ### Security
 - **The API key no longer survives a redirect to another host.** `Drupal\Core\Http\ClientFactory::fromOptions()` sets no `allow_redirects`, so Guzzle's default of five hops applied, and on a cross-origin hop Guzzle strips only `Authorization` and `Cookie` — `X-API-Key`, which is how the SDK authenticates, was not among them. An `api_url` pointing at a proxy or staging host that answers `302` handed the platform key to whatever the `Location` named. Platform keys are long-lived and can only be withdrawn by rotation, so the exposure was permanent. `DrupalHttpClient::send()` now sets `allow_redirects => FALSE`, matching what the SDK's own `CurlHttpClient` does with `CURLOPT_FOLLOWLOCATION`. This finding is not in the audit report.
 

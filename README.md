@@ -29,9 +29,7 @@ Then visit **Configuration → System → Spamtroll**
 | --- | --- | --- |
 | API key | _empty_ | Your Spamtroll API key. The module is inactive until this is set. |
 | API base URL | `https://api.spamtroll.io/api/v1` | Override only for self-hosted deployments. |
-| HTTP timeout | `5` s | Requests slower than this are aborted (and the content is allowed through — see below). |
-| Spam threshold | `0.7` | Normalized scores at or above this value trigger the "spam" action. |
-| Suspicious threshold | `0.4` | Normalized scores at or above this value trigger the "suspicious" action. |
+| HTTP timeout | `3` s | The whole budget for the scan. The visitor waits for it, so keep it short; when it runs out the content goes through unscanned. |
 | Scan new user registrations | yes | Disable to opt out of registration screening. |
 | Scan new comments | yes | Disable to opt out of comment screening. |
 | Action — spam | `block` | Either reject the submission or save it as unpublished. |
@@ -41,6 +39,21 @@ Then visit **Configuration → System → Spamtroll**
 The settings form also exposes a **Test connection** button that calls
 `GET /scan/status` and reports back whether the API answered.
 
+## Where the spam threshold lives
+
+In the Spamtroll dashboard, per platform — not in this module.
+
+The API returns a verdict (`safe`, `suspicious`, `blocked`) alongside a
+raw score, and the module acts on the verdict. Earlier versions ignored
+it and recomputed the decision locally against thresholds of their own,
+on a rescaled score; because the backend decides on the raw scale, the
+two disagreed, and lowering the threshold in the dashboard changed what
+the API said without changing what the site did. There is now one
+threshold, in one place.
+
+What the module still decides is what to *do* with each verdict — see
+**Actions** in the settings form.
+
 ## Activity log
 
 Scan results are recorded in the `spamtroll_log` table and exposed under
@@ -49,11 +62,27 @@ Scan results are recorded in the `spamtroll_log` table and exposed under
 ## Fail-open guarantee
 
 If the Spamtroll API is unreachable for any reason — network timeout,
-DNS failure, HTTP 5xx, malformed response, missing API key — the module
-**always** lets the content through. Only an explicit "blocked" verdict
-from a successful API response can stop a registration or hide a
-comment. Every fallback is recorded in Drupal's logger channel
-`spamtroll` so operators can investigate without users being penalized.
+DNS failure, HTTP 5xx, malformed response, missing API key, exhausted
+quota, rate limit, revoked key — the module **always** lets the content
+through. Only an explicit verdict from a successful API response can
+stop a registration or hide a comment: `blocked` and `suspicious` each
+drive their own configurable action, and everything else allows.
+
+The guarantee is structural rather than a matter of remembering to catch
+things. `Scanner::scan()` cannot throw, and every hook in
+`spamtroll.module` wraps its body in `try/catch (\Throwable)` — including
+the container lookup, which no guard inside the service could cover.
+This matters more than it sounds: `hook_entity_presave()` runs inside the
+transaction of the entity save, so an escaping exception does not degrade
+spam protection, it deletes the visitor's submission.
+
+After a refusal the module stops asking until the API says it is worth
+asking again — honouring `Retry-After` on a 429 and the reported reset
+time on a quota error. Repeating those requests cannot change the
+answer, and the content is allowed through either way.
+
+Every fallback is recorded in Drupal's logger channel `spamtroll` so
+operators can investigate without users being penalized.
 
 ## Development
 

@@ -35,8 +35,6 @@ final class ScannerTest extends TestCase {
   private function buildScanner(
     RecordingHttpClient $http,
     LoggerInterface $logger = new NullLogger(),
-    float $spam_threshold = 0.7,
-    float $suspicious_threshold = 0.4,
     string $action_blocked = 'block',
     string $action_suspicious = 'unpublish',
     string $api_key = 'test-key',
@@ -44,14 +42,12 @@ final class ScannerTest extends TestCase {
   ): Scanner {
     $config = $this->createMock(ImmutableConfig::class);
     $config->method('get')->willReturnCallback(static function (string $key) use (
-      $api_key, $spam_threshold, $suspicious_threshold, $action_blocked, $action_suspicious,
+      $api_key, $action_blocked, $action_suspicious,
     ) {
       return match ($key) {
         'api_key' => $api_key,
         'api_url' => 'https://api.spamtroll.io/api/v1',
         'timeout' => 5,
-        'spam_threshold' => $spam_threshold,
-        'suspicious_threshold' => $suspicious_threshold,
         'action_blocked' => $action_blocked,
         'action_suspicious' => $action_suspicious,
         default => NULL,
@@ -123,10 +119,12 @@ final class ScannerTest extends TestCase {
   }
 
   /**
-   * High score maps to block.
+   * The verdict, the client IP and the symbols all reach the local log.
+   *
+   * How a status turns into an action is ScannerStatusMappingTest's
+   * subject; this one is about what gets written down afterwards.
    */
-  public function testHighScoreMapsToBlock(): void {
-    // Raw 25 / denominator 30 = 0.83 → above default 0.7 spam threshold.
+  public function testVerdictIsRecordedInTheLocalLog(): void {
     $http = $this->staticHttp([
       'success' => TRUE,
       'data' => [
@@ -143,41 +141,20 @@ final class ScannerTest extends TestCase {
 
     self::assertSame(Scanner::ACTION_BLOCK, $result->action);
     self::assertSame(Scanner::STATUS_BLOCKED, $result->status);
-    self::assertGreaterThan(0.7, $result->score);
 
     self::assertCount(1, $scan_logger->entries);
     $entry = $scan_logger->entries[0];
     self::assertSame(Scanner::STATUS_BLOCKED, $entry->status);
     self::assertSame(Scanner::ACTION_BLOCK, $entry->action);
+    self::assertSame(25.0, $entry->score, 'The log keeps the raw score, not a normalised one.');
     self::assertSame('203.0.113.7', $entry->ip);
     self::assertSame(['BAYES_99', 'URI_BL'], $entry->symbols);
   }
 
   /**
-   * Suspicious score maps to moderate.
+   * A safe verdict lets the content through.
    */
-  public function testSuspiciousScoreMapsToModerate(): void {
-    // Raw 15 / 30 = 0.5 → between 0.4 and 0.7 → suspicious.
-    $http = $this->staticHttp([
-      'success' => TRUE,
-      'data' => [
-        'status' => 'suspicious',
-        'spam_score' => 15,
-        'symbols' => ['MAYBE'],
-      ],
-    ]);
-
-    $scanner = $this->buildScanner($http);
-    $result = $scanner->checkComment('payload', 'alice', 'alice@example.com');
-
-    self::assertSame(Scanner::ACTION_MODERATE, $result->action);
-    self::assertSame(Scanner::STATUS_SUSPICIOUS, $result->status);
-  }
-
-  /**
-   * Low score maps to allow.
-   */
-  public function testLowScoreMapsToAllow(): void {
+  public function testSafeVerdictAllows(): void {
     $http = $this->staticHttp([
       'success' => TRUE,
       'data' => [

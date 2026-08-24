@@ -11,12 +11,6 @@ spamtroll.settings:
     timeout:
       type: integer
       label: 'HTTP timeout (seconds)'
-    spam_threshold:
-      type: float
-      label: 'Spam threshold (0.0–1.0)'
-    suspicious_threshold:
-      type: float
-      label: 'Suspicious threshold (0.0–1.0)'
     check_user_register:
       type: boolean
       label: 'Scan new user registrations'
