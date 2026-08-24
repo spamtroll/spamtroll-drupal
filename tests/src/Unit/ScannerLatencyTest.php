@@ -22,8 +22,6 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response as Psr7Response;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\NullLogger;
@@ -41,9 +39,9 @@ use Symfony\Component\HttpFoundation\RequestStack;
  * database connection pool and pins every PHP-FPM worker.
  *
  * @group spamtroll_failopen
+ *
+ * @covers \Drupal\spamtroll\Service\Scanner
  */
-#[CoversClass(Scanner::class)]
-#[Group('spamtroll_failopen')]
 final class ScannerLatencyTest extends TestCase {
 
   /**

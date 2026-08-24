@@ -6,8 +6,6 @@ namespace Drupal\Tests\spamtroll\Unit;
 
 use Drupal\spamtroll\Service\CircuitBreaker;
 use Drupal\Tests\spamtroll\Support\ArrayState;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -15,7 +13,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @covers \Drupal\spamtroll\Service\CircuitBreaker
  */
-#[CoversClass(CircuitBreaker::class)]
 final class CircuitBreakerTest extends TestCase {
 
   private const NOW = 1787572800;
@@ -39,8 +36,9 @@ final class CircuitBreakerTest extends TestCase {
 
   /**
    * A statement from the server opens the circuit immediately.
+   *
+   * @dataProvider firstFailures
    */
-  #[DataProvider('firstFailures')]
   public function testServerRefusalOpensTheCircuitAtOnce(string $kind, ?int $seconds, int $expected): void {
     $state = new ArrayState();
     $breaker = new CircuitBreaker($state, static fn (): int => self::NOW);

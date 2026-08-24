@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Drupal\Tests\spamtroll\Unit;
 
 use Drupal\spamtroll\Service\RetryAfter;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -14,7 +12,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @covers \Drupal\spamtroll\Service\RetryAfter
  */
-#[CoversClass(RetryAfter::class)]
 final class RetryAfterTest extends TestCase {
 
   /**
@@ -49,8 +46,9 @@ final class RetryAfterTest extends TestCase {
 
   /**
    * Parses both RFC 7231 forms and refuses everything else.
+   *
+   * @dataProvider headers
    */
-  #[DataProvider('headers')]
   public function testParse(?string $header, ?int $expected): void {
     self::assertSame($expected, RetryAfter::parse($header, self::NOW));
   }

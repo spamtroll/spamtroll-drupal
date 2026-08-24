@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Drupal\Tests\spamtroll\Unit;
 
 use Drupal\spamtroll\Service\Verdict;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -18,7 +17,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @group spamtroll_failopen
  */
-#[Group('spamtroll_failopen')]
 final class ArchTest extends TestCase {
 
   /**

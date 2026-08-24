@@ -15,8 +15,6 @@ use Drupal\spamtroll\Service\Scanner;
 use Drupal\Tests\spamtroll\Support\ApiFixtures;
 use Drupal\Tests\spamtroll\Support\ArrayState;
 use Drupal\Tests\spamtroll\Support\RecordingHttpClient;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Spamtroll\Sdk\Http\HttpResponse;
@@ -41,7 +39,6 @@ use Symfony\Component\HttpFoundation\RequestStack;
  *
  * @covers \Drupal\spamtroll\Service\Scanner
  */
-#[CoversClass(Scanner::class)]
 final class ScannerStatusMappingTest extends TestCase {
 
   /**
@@ -98,8 +95,9 @@ final class ScannerStatusMappingTest extends TestCase {
    *   Action the module must take.
    * @param float $expectedScore
    *   Score the local log must record.
+   *
+   * @dataProvider verdicts
    */
-  #[DataProvider('verdicts')]
   public function testActionFollowsBackendStatus(array $body, string $expectedAction, float $expectedScore): void {
     $log = $this->recordingScanLogger();
     $scanner = $this->buildScanner($body, $log);
@@ -123,8 +121,9 @@ final class ScannerStatusMappingTest extends TestCase {
    *   Unused here; the provider is shared.
    * @param float $expectedScore
    *   Score the local log must record.
+   *
+   * @dataProvider verdicts
    */
-  #[DataProvider('verdicts')]
   public function testLogRecordsTheRawScore(array $body, string $expectedAction, float $expectedScore): void {
     $log = $this->recordingScanLogger();
     $scanner = $this->buildScanner($body, $log);
@@ -185,8 +184,9 @@ final class ScannerStatusMappingTest extends TestCase {
    *   Value of action_suspicious.
    * @param string $expected
    *   Action the module must take.
+   *
+   * @dataProvider configuredActions
    */
-  #[DataProvider('configuredActions')]
   public function testConfiguredActionIsTheOneTaken(string $status, string $blocked, string $suspicious, string $expected): void {
     $scanner = $this->buildScanner(
       ApiFixtures::verdictBody($status, 25.0),

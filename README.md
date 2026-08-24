@@ -9,9 +9,21 @@ moderation / block) based on the returned spam score.
 
 ## Requirements
 
-- Drupal **10** or **11**
-- PHP **8.1** or newer
-- A Spamtroll API key — sign up at <https://spamtroll.io>
+| | Drupal 10 | Drupal 11 |
+| --- | --- | --- |
+| PHP 8.2 | supported | not possible — Drupal 11 requires PHP 8.3 |
+| PHP 8.3, 8.4 | supported | supported |
+
+That PHP 8.2 gap is Drupal's constraint, not this module's: `drupal/core`
+11.x declares `"php": ">=8.3.0"`, so a site on PHP 8.2 cannot run Drupal
+11 with or without Spamtroll.
+
+The module's own baseline is PHP **8.2**, and CI tests all three
+supported combinations above. `composer.json` still declares
+`"php": ">=8.1"`; nothing below 8.2 is tested, so treat 8.2 as the floor
+until that constraint is raised.
+
+You also need a Spamtroll API key — sign up at <https://spamtroll.io>.
 
 ## Installation
 
@@ -163,6 +175,31 @@ Functional tests additionally need `SIMPLETEST_BASE_URL` and a web
 server; `php -S 127.0.0.1:8080 -t web web/.ht.router.php` is enough. CI
 does all of this against the newest Drupal 10 and 11 — see
 `.github/workflows/qa.yml`.
+
+### Which PHPUnit
+
+Three of them, depending on where the tests run, and the suite is written
+to survive all three.
+
+| | PHPUnit | Why |
+| --- | --- | --- |
+| Unit, PHP 8.2 | 9.6 | Only Drupal 10 resolves on 8.2, and it pins `sebastian/diff` to `^4`, which excludes PHPUnit 10.5 |
+| Unit, PHP 8.3+ | 10.5 | Drupal 11 allows `sebastian/diff ^5` |
+| Kernel, in a site | 9.6 or 11.5 | Whatever `drupal/core-dev` pins for that branch |
+
+The consequence for anyone adding a test here: use the `@dataProvider`,
+`@covers` and `@group` **annotations**, not the PHPUnit attributes.
+Attributes do not exist in PHPUnit 9, which ignores them in silence — a
+data-provider test then runs once with no arguments and fails on the
+argument count rather than on anything to do with the code. For the same
+reason `phpunit.xml.dist` is restricted to elements both majors accept;
+PHPUnit 9 refuses a 10.x configuration outright, with "Could not read".
+
+`composer.json` says nothing about this, deliberately. Its `require.php`
+describes the module's own code, and a `conflict` entry would be a false
+statement — the module does not conflict with anything. The combination
+that cannot exist is Drupal 11 on PHP 8.2, and `drupal/core` already
+declares that itself.
 
 ### The fail-open gate
 

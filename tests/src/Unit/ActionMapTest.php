@@ -8,9 +8,6 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\spamtroll\Service\ActionMap;
 use Drupal\spamtroll\Service\Verdict;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -32,9 +29,8 @@ use PHPUnit\Framework\TestCase;
  * whatever the last branch happened to return.
  *
  * @covers \Drupal\spamtroll\Service\ActionMap
+ * @group spamtroll_failopen
  */
-#[CoversClass(ActionMap::class)]
-#[Group('spamtroll_failopen')]
 final class ActionMapTest extends TestCase {
 
   /**
@@ -56,8 +52,9 @@ final class ActionMapTest extends TestCase {
 
   /**
    * Each combination produces the action its label promises.
+   *
+   * @dataProvider combinations
    */
-  #[DataProvider('combinations')]
   public function testEveryCombination(string $status, string $choice, string $expected): void {
     $map = $this->buildMap(
       blocked: $status === 'blocked' ? $choice : 'block',

@@ -17,9 +17,6 @@ use Drupal\Tests\spamtroll\Support\ApiFixtures;
 use Drupal\Tests\spamtroll\Support\ArrayState;
 use Drupal\Tests\spamtroll\Support\RecordingHttpClient;
 use GuzzleHttp\Psr7\Exception\MalformedUriException;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Spamtroll\Sdk\Exception\AuthenticationException;
@@ -56,9 +53,10 @@ use Symfony\Component\HttpFoundation\RequestStack;
  * And three origins, because a catch around the HTTP call alone is not
  * enough: the pre-fix code reached Drupal state and the log table outside
  * any try block at all.
+ *
+ * @covers \Drupal\spamtroll\Service\Scanner
+ * @group spamtroll_failopen
  */
-#[CoversClass(Scanner::class)]
-#[Group('spamtroll_failopen')]
 final class ScannerNeverThrowsTest extends TestCase {
 
   /**
@@ -86,8 +84,9 @@ final class ScannerNeverThrowsTest extends TestCase {
 
   /**
    * A throwable raised by the HTTP transport never escapes the scanner.
+   *
+   * @dataProvider throwables
    */
-  #[DataProvider('throwables')]
   public function testTransportThrowableIsContained(\Throwable $error): void {
     $scanner = $this->buildScanner(http: RecordingHttpClient::throwing($error));
 
@@ -104,8 +103,9 @@ final class ScannerNeverThrowsTest extends TestCase {
    * \InvalidArgumentException from the query builder after a half-applied
    * hook_update_N, aborted the entity save on a scan that had already
    * succeeded.
+   *
+   * @dataProvider throwables
    */
-  #[DataProvider('throwables')]
   public function testLogWriteThrowableIsContained(\Throwable $error): void {
     $scanner = $this->buildScanner(
       http: new RecordingHttpClient([
@@ -129,8 +129,9 @@ final class ScannerNeverThrowsTest extends TestCase {
    *
    * @param \Throwable $error
    *   Throwable the state write should raise.
+   *
+   * @dataProvider throwables
    */
-  #[DataProvider('throwables')]
   public function testQuotaBookkeepingThrowableIsContained(\Throwable $error): void {
     $state = $this->createMock(StateInterface::class);
     $state->method('get')->willReturn([]);
@@ -152,8 +153,9 @@ final class ScannerNeverThrowsTest extends TestCase {
 
   /**
    * A registration is contained on exactly the same terms as a comment.
+   *
+   * @dataProvider throwables
    */
-  #[DataProvider('throwables')]
   public function testRegistrationThrowableIsContained(\Throwable $error): void {
     $scanner = $this->buildScanner(http: RecordingHttpClient::throwing($error));
 
