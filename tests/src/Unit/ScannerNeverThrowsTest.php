@@ -7,6 +7,7 @@ namespace Drupal\Tests\spamtroll\Unit;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\State\StateInterface;
+use Drupal\spamtroll\Service\ActionMap;
 use Drupal\spamtroll\Service\CircuitBreaker;
 use Drupal\spamtroll\Service\ClientFactory;
 use Drupal\spamtroll\Service\LogEntry;
@@ -226,6 +227,7 @@ final class ScannerNeverThrowsTest extends TestCase {
       $state ?? $this->createMock(StateInterface::class),
       new CircuitBreaker(new ArrayState()),
       $http,
+      new ActionMap($configFactory),
     );
   }
 

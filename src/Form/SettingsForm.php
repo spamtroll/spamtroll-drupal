@@ -8,6 +8,7 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\TypedConfigManagerInterface;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\spamtroll\Service\ActionMap;
 use Drupal\spamtroll\Service\Scanner;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -142,20 +143,14 @@ final class SettingsForm extends ConfigFormBase {
     ];
     $form['actions_taken']['action_blocked'] = [
       '#type' => 'select',
-      '#title' => $this->t('When content is classified as spam'),
-      '#options' => [
-        'block' => $this->t('Block — reject submission'),
-        'unpublish' => $this->t('Save as unpublished and queue for moderation'),
-      ],
+      '#title' => $this->t('When the API classifies content as spam'),
+      '#options' => $this->actionOptions(),
       '#default_value' => (string) $config->get('action_blocked'),
     ];
     $form['actions_taken']['action_suspicious'] = [
       '#type' => 'select',
-      '#title' => $this->t('When content is classified as suspicious'),
-      '#options' => [
-        'unpublish' => $this->t('Save as unpublished and queue for moderation'),
-        'allow' => $this->t('Allow but log only'),
-      ],
+      '#title' => $this->t('When the API classifies content as suspicious'),
+      '#options' => $this->actionOptions(),
       '#default_value' => (string) $config->get('action_suspicious'),
     ];
 
@@ -210,6 +205,34 @@ final class SettingsForm extends ConfigFormBase {
       ->save();
 
     parent::submitForm($form, $form_state);
+  }
+
+  /**
+   * The actions an operator may choose, straight from ActionMap.
+   *
+   * Built by walking ActionMap::choices() rather than by listing the same
+   * strings again here. The two lists drifting apart is exactly what used to
+   * be wrong: the form offered "save as unpublished" for spam, and the
+   * mapping had no arm for it, so choosing it published the spam.
+   *
+   * @return array<string, \Drupal\Core\StringTranslation\TranslatableMarkup>
+   *   Option values to labels.
+   */
+  private function actionOptions(): array {
+    $labels = [
+      ActionMap::CHOICE_BLOCK => $this->t('Block — reject the submission'),
+      ActionMap::CHOICE_UNPUBLISH => $this->t('Save as unpublished and queue for moderation'),
+      ActionMap::CHOICE_ALLOW => $this->t('Allow, and only record it in the log'),
+    ];
+
+    $options = [];
+    foreach (ActionMap::choices() as $choice) {
+      if (isset($labels[$choice])) {
+        $options[$choice] = $labels[$choice];
+      }
+    }
+
+    return $options;
   }
 
   /**
