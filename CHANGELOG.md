@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Content whose provenance already answers the question is no longer scanned.** An administrator adding an account at `/admin/people/create` had it screened like a stranger's, and could have a colleague blocked by a false positive; `drush migrate:import` of ten thousand accounts became ten thousand synchronous API calls, past the 100/min rate limit in seconds and through the daily plan quota shortly after — leaving the site's real traffic unscanned for the rest of the day. `AccessBypass` now skips the scan for CLI processes, for a new `bypass spamtroll` permission, and for anyone already trusted with the entity type (`administer users`, `administer comments`, `skip comment approval`).
+- `$settings['spamtroll_disabled'] = TRUE` in `settings.php` switches scanning off without uninstalling anything, and works when the database is the problem. `$settings['spamtroll_scan_cli'] = TRUE` opts CLI work back in for sites that want it.
+
 ### Fixed
 - **Choosing "save as unpublished" for spam published it instead.** `Scanner::actionFor()` returned the configured string verbatim, and `'unpublish'` matched neither `isBlocked()` nor `isModerated()`, so the caller did nothing at all. Measured against the pre-fix code: `action_blocked = 'unpublish'` with a `blocked` verdict produced action `'unpublish'`, `isBlocked() === FALSE`, `isModerated() === FALSE`.
 - **Choosing "allow but log only" for suspicious content blocked the account.** The same method's second branch treated everything that was not `'block'` as moderation, so `action_suspicious = 'allow'` produced `'moderate'` and a legitimate visitor was held or blocked.

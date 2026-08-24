@@ -45,9 +45,15 @@ services:
       - '@spamtroll.http_client'
       - '@spamtroll.action_map'
 
+  spamtroll.access_bypass:
+    class: Drupal\spamtroll\Service\AccessBypass
+    arguments:
+      - '@current_user'
+
   spamtroll.entity_presave_hook:
     class: Drupal\spamtroll\Hook\EntityPresaveHook
     arguments:
       - '@spamtroll.scanner'
       - '@config.factory'
       - '@logger.channel.spamtroll'
+      - '@spamtroll.access_bypass'

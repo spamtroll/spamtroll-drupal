@@ -6,6 +6,7 @@ namespace Drupal\spamtroll\Hook;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\spamtroll\Service\AccessBypass;
 use Drupal\spamtroll\Service\Scanner;
 use Psr\Log\LoggerInterface;
 
@@ -21,6 +22,7 @@ final class EntityPresaveHook {
     private readonly Scanner $scanner,
     private readonly ConfigFactoryInterface $configFactory,
     private readonly LoggerInterface $logger,
+    private readonly AccessBypass $accessBypass,
   ) {}
 
   /**
@@ -32,6 +34,10 @@ final class EntityPresaveHook {
     }
 
     $type = $entity->getEntityTypeId();
+
+    if ($this->accessBypass->applies($type)) {
+      return;
+    }
     if ($type === 'user') {
       $this->handleUser($entity);
       return;
