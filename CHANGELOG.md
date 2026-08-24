@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Scanner` takes the key-value store by injection instead of calling `\Drupal::state()` statically, and `getQuotaSkippedStats()` is no longer static. This is what lets a state-write failure be tested at all, and it removes the module's last coding-standard warning.
 
 ### Added
-- Kernel and functional test suites are now executable. `phpunit.xml.dist` declares all three suites, `phpunit.drupal.xml.dist` plus `tests/bootstrap.php` run the kernel/functional ones inside a built site, and `tests/bootstrap.php` locates core by walking up from both `__DIR__` and the working directory so a symlinked module checkout works.
+- Kernel and functional test suites are now executable. `phpunit.xml.dist` declares all three; the kernel and functional ones run inside a built site against core's own `phpunit.xml.dist`, verified on Drupal 10.6.15 (PHPUnit 9.6) and 11.4.5 (PHPUnit 11.5).
 - Shared test fixtures: `tests/src/Support/RecordingHttpClient.php` (programmable SDK transport that counts calls and can burn wall-clock time) and `tests/src/Support/ApiFixtures.php` (every response shape from the API contract, including the three incompatible error envelopes, as data).
 - `@group spamtroll_failopen` gate: a dedicated CI job running only the tests that encode the fail-open guarantee.
 - CI is split into `static`, `unit`, `failopen` and `integration` jobs; `integration` builds a real Drupal site and runs kernel + functional tests against both 10.5 and 11.4. Static analysis and unit tests gained a PHP 8.4 column.

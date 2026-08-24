@@ -10,12 +10,12 @@
          defaultTestSuite="unit"
          beStrictAboutOutputDuringTests="true">
     <!--
-      Standalone configuration: only the `unit` suite is runnable from the
-      module checkout, because kernel and functional tests need Drupal's own
-      bootstrap (core/tests/bootstrap.php) plus SIMPLETEST_DB. The kernel and
-      functional suites are declared here so that "testsuite kernel" is a
-      valid selector everywhere, but they are actually executed through
-      phpunit.drupal.xml.dist inside a built site — see README, "Development".
+      Only the `unit` suite is runnable from the module checkout. Kernel and
+      functional tests need Drupal's own bootstrap and a SIMPLETEST_DB, so
+      they run inside a built site against core's phpunit.xml.dist — see
+      README, "Development". They are declared here so that "testsuite
+      kernel" stays a valid selector and so that this file describes the
+      whole test surface rather than a third of it.
     -->
     <testsuites>
         <testsuite name="unit">
