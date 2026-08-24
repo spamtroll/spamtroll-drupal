@@ -33,6 +33,7 @@ final class LogsController extends ControllerBase {
    * Builds the log overview render array.
    *
    * @return array<string, mixed>
+   *   Render array for the overview page.
    */
   public function overview(): array {
     $rows = [];

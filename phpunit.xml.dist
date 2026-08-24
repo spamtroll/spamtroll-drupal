@@ -3,19 +3,34 @@
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
          colors="true"
-         cacheDirectory=".phpunit.cache"
          executionOrder="random"
          failOnWarning="true"
          failOnRisky="true"
+         defaultTestSuite="unit"
          beStrictAboutOutputDuringTests="true">
+    <!--
+      Only the `unit` suite is runnable from the module checkout. Kernel and
+      functional tests need Drupal's own bootstrap and a SIMPLETEST_DB, so
+      they run inside a built site against core's phpunit.xml.dist — see
+      README, "Development". They are declared here so that "testsuite
+      kernel" stays a valid selector and so that this file describes the
+      whole test surface rather than a third of it.
+
+      Deliberately limited to elements PHPUnit 9 and 10 both accept: no
+      cacheDirectory, no source element. On PHP 8.2 the only resolvable
+      Drupal is 10, which pins sebastian/diff to ^4 and therefore PHPUnit to
+      9.6 — see .github/workflows/qa.yml. PHPUnit 9 rejects a configuration
+      carrying 10.x-only elements outright, with "Could not read".
+    -->
     <testsuites>
         <testsuite name="unit">
             <directory>tests/src/Unit</directory>
         </testsuite>
+        <testsuite name="kernel">
+            <directory>tests/src/Kernel</directory>
+        </testsuite>
+        <testsuite name="functional">
+            <directory>tests/src/Functional</directory>
+        </testsuite>
     </testsuites>
-    <source>
-        <include>
-            <directory>src</directory>
-        </include>
-    </source>
 </phpunit>

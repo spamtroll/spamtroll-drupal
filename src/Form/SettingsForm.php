@@ -8,6 +8,7 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\TypedConfigManagerInterface;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\spamtroll\Service\ActionMap;
 use Drupal\spamtroll\Service\Scanner;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -46,6 +47,7 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @return array<int, string>
+   *   Names of the config objects this form edits.
    */
   protected function getEditableConfigNames(): array {
     return ['spamtroll.settings'];
@@ -55,8 +57,12 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    *
    * @return array<string, mixed>
+   *   The built form structure.
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
     $config = $this->config('spamtroll.settings');
@@ -64,7 +70,7 @@ final class SettingsForm extends ConfigFormBase {
     // Quota-skipped notice. Only shown when at least one scan was
     // skipped because of HTTP 402 in the trailing 7 days, so a
     // healthy account never sees it.
-    $stats = \Drupal\spamtroll\Service\Scanner::getQuotaSkippedStats(7);
+    $stats = $this->scanner->getQuotaSkippedStats(7);
     if ($stats['total'] > 0) {
       $usage = $stats['last_usage'];
       $current = isset($usage['current']) && is_numeric($usage['current']) ? (int) $usage['current'] : 0;
@@ -73,14 +79,14 @@ final class SettingsForm extends ConfigFormBase {
       $form['quota_skipped'] = [
         '#type' => 'item',
         '#markup' => '<div class="messages messages--warning">'
-          . '<strong>' . $this->t('@n messages were not scanned in the last 7 days.', ['@n' => $stats['total']]) . '</strong><br />'
-          . $this->t('Your daily Spamtroll quota was reached, so the plugin let those messages through unscanned (fail-open). Last reading: @cur/@lim on the @plan plan.', [
-            '@cur' => $current,
-            '@lim' => $limit,
-            '@plan' => $plan,
-          ])
-          . ' <a href="https://spamtroll.io/dashboard/billing" target="_blank" rel="noopener">' . $this->t('Upgrade your plan →') . '</a>'
-          . '</div>',
+        . '<strong>' . $this->t('@n messages were not scanned in the last 7 days.', ['@n' => $stats['total']]) . '</strong><br />'
+        . $this->t('Your daily Spamtroll quota was reached, so the plugin let those messages through unscanned (fail-open). Last reading: @cur/@lim on the @plan plan.', [
+          '@cur' => $current,
+          '@lim' => $limit,
+          '@plan' => $plan,
+        ])
+        . ' <a href="https://spamtroll.io/dashboard/billing" target="_blank" rel="noopener">' . $this->t('Upgrade your plan →') . '</a>'
+        . '</div>',
       ];
     }
 
@@ -109,33 +115,8 @@ final class SettingsForm extends ConfigFormBase {
       '#title' => $this->t('HTTP timeout (seconds)'),
       '#default_value' => (int) $config->get('timeout'),
       '#min' => 1,
-      '#max' => 60,
-      '#required' => TRUE,
-    ];
-
-    $form['thresholds'] = [
-      '#type' => 'details',
-      '#title' => $this->t('Detection thresholds'),
-      '#open' => TRUE,
-    ];
-    $form['thresholds']['spam_threshold'] = [
-      '#type' => 'number',
-      '#title' => $this->t('Spam threshold'),
-      '#default_value' => (float) $config->get('spam_threshold'),
-      '#min' => 0,
-      '#max' => 1,
-      '#step' => 0.05,
-      '#description' => $this->t('Scores at or above this value trigger the "spam" action.'),
-      '#required' => TRUE,
-    ];
-    $form['thresholds']['suspicious_threshold'] = [
-      '#type' => 'number',
-      '#title' => $this->t('Suspicious threshold'),
-      '#default_value' => (float) $config->get('suspicious_threshold'),
-      '#min' => 0,
-      '#max' => 1,
-      '#step' => 0.05,
-      '#description' => $this->t('Scores at or above this value trigger the "suspicious" action. Must be lower than the spam threshold.'),
+      '#max' => 10,
+      '#description' => $this->t('This is the whole budget for the visitor request. The scan runs while their registration or comment is being saved, so this is time they spend waiting. Once it is exceeded the content goes through unscanned.'),
       '#required' => TRUE,
     ];
 
@@ -162,20 +143,14 @@ final class SettingsForm extends ConfigFormBase {
     ];
     $form['actions_taken']['action_blocked'] = [
       '#type' => 'select',
-      '#title' => $this->t('When content is classified as spam'),
-      '#options' => [
-        'block' => $this->t('Block — reject submission'),
-        'unpublish' => $this->t('Save as unpublished and queue for moderation'),
-      ],
+      '#title' => $this->t('When the API classifies content as spam'),
+      '#options' => $this->actionOptions(),
       '#default_value' => (string) $config->get('action_blocked'),
     ];
     $form['actions_taken']['action_suspicious'] = [
       '#type' => 'select',
-      '#title' => $this->t('When content is classified as suspicious'),
-      '#options' => [
-        'unpublish' => $this->t('Save as unpublished and queue for moderation'),
-        'allow' => $this->t('Allow but log only'),
-      ],
+      '#title' => $this->t('When the API classifies content as suspicious'),
+      '#options' => $this->actionOptions(),
       '#default_value' => (string) $config->get('action_suspicious'),
     ];
 
@@ -207,22 +182,9 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    *
    * @param array<string, mixed> $form
-   */
-  public function validateForm(array &$form, FormStateInterface $form_state): void {
-    $spam = (float) $form_state->getValue('spam_threshold');
-    $suspicious = (float) $form_state->getValue('suspicious_threshold');
-
-    if ($suspicious >= $spam) {
-      $form_state->setErrorByName('suspicious_threshold', $this->t('The suspicious threshold must be lower than the spam threshold.'));
-    }
-
-    parent::validateForm($form, $form_state);
-  }
-
-  /**
-   * {@inheritdoc}
-   *
-   * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $config = $this->config('spamtroll.settings');
@@ -235,8 +197,6 @@ final class SettingsForm extends ConfigFormBase {
     $config
       ->set('api_url', (string) $form_state->getValue('api_url'))
       ->set('timeout', (int) $form_state->getValue('timeout'))
-      ->set('spam_threshold', (float) $form_state->getValue('spam_threshold'))
-      ->set('suspicious_threshold', (float) $form_state->getValue('suspicious_threshold'))
       ->set('check_user_register', (bool) $form_state->getValue('check_user_register'))
       ->set('check_comments', (bool) $form_state->getValue('check_comments'))
       ->set('action_blocked', (string) $form_state->getValue('action_blocked'))
@@ -248,9 +208,40 @@ final class SettingsForm extends ConfigFormBase {
   }
 
   /**
+   * The actions an operator may choose, straight from ActionMap.
+   *
+   * Built by walking ActionMap::choices() rather than by listing the same
+   * strings again here. The two lists drifting apart is exactly what used to
+   * be wrong: the form offered "save as unpublished" for spam, and the
+   * mapping had no arm for it, so choosing it published the spam.
+   *
+   * @return array<string, \Drupal\Core\StringTranslation\TranslatableMarkup>
+   *   Option values to labels.
+   */
+  private function actionOptions(): array {
+    $labels = [
+      ActionMap::CHOICE_BLOCK => $this->t('Block — reject the submission'),
+      ActionMap::CHOICE_UNPUBLISH => $this->t('Save as unpublished and queue for moderation'),
+      ActionMap::CHOICE_ALLOW => $this->t('Allow, and only record it in the log'),
+    ];
+
+    $options = [];
+    foreach (ActionMap::choices() as $choice) {
+      if (isset($labels[$choice])) {
+        $options[$choice] = $labels[$choice];
+      }
+    }
+
+    return $options;
+  }
+
+  /**
    * Submit handler for the "Test connection" button.
    *
    * @param array<string, mixed> $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The current state of the form.
    */
   public function submitTestConnection(array &$form, FormStateInterface $form_state): void {
     if ($this->scanner->testConnection()) {

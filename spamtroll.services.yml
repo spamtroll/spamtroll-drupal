@@ -14,12 +14,23 @@ services:
     arguments:
       - '@config.factory'
       - '@spamtroll.http_client'
+      - '@spamtroll.action_map'
 
   spamtroll.logger:
     class: Drupal\spamtroll\Service\Logger
     arguments:
       - '@database'
       - '@logger.channel.spamtroll'
+
+  spamtroll.circuit_breaker:
+    class: Drupal\spamtroll\Service\CircuitBreaker
+    arguments:
+      - '@state'
+
+  spamtroll.action_map:
+    class: Drupal\spamtroll\Service\ActionMap
+    arguments:
+      - '@config.factory'
 
   spamtroll.scanner:
     class: Drupal\spamtroll\Service\Scanner
@@ -29,6 +40,15 @@ services:
       - '@config.factory'
       - '@logger.channel.spamtroll'
       - '@request_stack'
+      - '@state'
+      - '@spamtroll.circuit_breaker'
+      - '@spamtroll.http_client'
+      - '@spamtroll.action_map'
+
+  spamtroll.access_bypass:
+    class: Drupal\spamtroll\Service\AccessBypass
+    arguments:
+      - '@current_user'
 
   spamtroll.entity_presave_hook:
     class: Drupal\spamtroll\Hook\EntityPresaveHook
@@ -36,3 +56,4 @@ services:
       - '@spamtroll.scanner'
       - '@config.factory'
       - '@logger.channel.spamtroll'
+      - '@spamtroll.access_bypass'

@@ -5,26 +5,31 @@ declare(strict_types=1);
 namespace Drupal\spamtroll\Service;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\State\StateInterface;
 use Psr\Log\LoggerInterface;
+use Spamtroll\Sdk\Exception\AuthenticationException;
 use Spamtroll\Sdk\Exception\SpamtrollException;
 use Spamtroll\Sdk\Request\CheckSpamRequest;
+use Spamtroll\Sdk\Response\CheckSpamResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * Calls the Spamtroll API and turns the verdict into a local action.
  *
- * The scanner is fail-open: any API failure results in CheckResult with
- * action `allow` and the caller is expected to let the content through.
+ * The scanner is fail-open: any API failure produces a Verdict with action
+ * `allow` and the caller is expected to let the content through. That is a
+ * property of the Verdict type rather than a habit of this class — see
+ * Verdict's own docblock.
  */
 final class Scanner {
 
-  public const ACTION_ALLOW = 'allow';
-  public const ACTION_MODERATE = 'moderate';
-  public const ACTION_BLOCK = 'block';
+  public const ACTION_ALLOW = Verdict::ACTION_ALLOW;
+  public const ACTION_MODERATE = Verdict::ACTION_MODERATE;
+  public const ACTION_BLOCK = Verdict::ACTION_BLOCK;
 
-  public const STATUS_SAFE = 'safe';
-  public const STATUS_SUSPICIOUS = 'suspicious';
-  public const STATUS_BLOCKED = 'blocked';
+  public const STATUS_SAFE = Verdict::STATUS_SAFE;
+  public const STATUS_SUSPICIOUS = Verdict::STATUS_SUSPICIOUS;
+  public const STATUS_BLOCKED = Verdict::STATUS_BLOCKED;
 
   public function __construct(
     private readonly ClientFactory $clientFactory,
@@ -32,6 +37,10 @@ final class Scanner {
     private readonly ConfigFactoryInterface $configFactory,
     private readonly LoggerInterface $logger,
     private readonly RequestStack $requestStack,
+    private readonly StateInterface $state,
+    private readonly CircuitBreaker $circuitBreaker,
+    private readonly ObservableHttpClientInterface $httpClient,
+    private readonly ActionMap $actionMap,
   ) {}
 
   /**
@@ -44,10 +53,10 @@ final class Scanner {
    * @param string|null $extra
    *   Optional additional content (e.g. a "tell us about yourself" field).
    *
-   * @return \Drupal\spamtroll\Service\CheckResult
+   * @return \Drupal\spamtroll\Service\Verdict
    *   Verdict and supporting metadata.
    */
-  public function checkUserRegistration(string $username, string $email, ?string $extra = NULL): CheckResult {
+  public function checkUserRegistration(string $username, string $email, ?string $extra = NULL): Verdict {
     $content = trim($username . ' ' . $email . ' ' . ($extra ?? ''));
 
     return $this->scan(
@@ -61,7 +70,7 @@ final class Scanner {
   /**
    * Scans the body of a comment.
    */
-  public function checkComment(string $body, string $author = '', string $email = ''): CheckResult {
+  public function checkComment(string $body, string $author = '', string $email = ''): Verdict {
     return $this->scan(
       $body,
       CheckSpamRequest::SOURCE_COMMENT,
@@ -80,6 +89,11 @@ final class Scanner {
 
     try {
       $response = $this->clientFactory->create()->testConnection();
+      if ($response->success) {
+        // An operator pressing the button and getting an answer is the
+        // clearest possible signal that the outage is over.
+        $this->circuitBreaker->recordSuccess();
+      }
       return $response->success;
     }
     catch (SpamtrollException $e) {
@@ -89,19 +103,49 @@ final class Scanner {
   }
 
   /**
-   * Performs the scan and translates the verdict into a CheckResult.
+   * Performs the scan and translates the API's verdict into an action.
+   *
+   * This method is the fail-open boundary and it never throws. It is called,
+   * through EntityPresaveHook, from inside the transaction that
+   * SqlContentEntityStorage::save() opens; anything escaping here rolls that
+   * transaction back and loses the registration or the comment. The catch is
+   * on \Throwable rather than \Exception because core's own handler
+   * (SqlContentEntityStorage::save(), verified in 10.5.10 and 11.4.5) only
+   * catches \Exception, so an \Error would bypass it entirely.
    */
-  private function scan(string $content, string $source, ?string $username, ?string $email): CheckResult {
+  private function scan(string $content, string $source, ?string $username, ?string $email): Verdict {
     if (trim($content) === '') {
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_EMPTY_CONTENT);
     }
 
     if (!$this->clientFactory->isConfigured()) {
-      return CheckResult::allow();
+      if (!$this->clientFactory->hasValidApiUrl()) {
+        $this->logger->error('Spamtroll API base URL is not a usable http(s) URL — content (@source) allowed through unscanned.', [
+          '@source' => $source,
+        ]);
+        return Verdict::allow(Verdict::REASON_BAD_CONFIG);
+      }
+      return Verdict::allow(Verdict::REASON_NOT_CONFIGURED);
+    }
+
+    // A short circuit costs nothing and saves the visitor the full budget.
+    // While the key is revoked, the quota is spent or the limiter is saying
+    // no, every request gets the same answer, and the scan fails open in any
+    // case — so repeating it only slows the submission down and holds the
+    // database transaction open while it does.
+    if ($this->circuitBreaker->isOpen()) {
+      $this->logger->info('Spamtroll circuit open (@reason) — content (@source) allowed through unscanned', [
+        '@reason' => $this->circuitBreaker->reason(),
+        '@source' => $source,
+      ]);
+      return Verdict::allow(Verdict::REASON_BREAKER_OPEN);
     }
 
     $request = $this->requestStack->getCurrentRequest();
     $ip = $request !== NULL ? $request->getClientIp() : NULL;
+
+    $timeout = (int) ($this->configFactory->get('spamtroll.settings')->get('timeout') ?: 3);
+    $this->httpClient->setDeadline(hrtime(TRUE) + ($timeout * 1_000_000_000));
 
     try {
       $response = $this->clientFactory->create()->checkSpam(new CheckSpamRequest(
@@ -111,103 +155,170 @@ final class Scanner {
         $username,
         $email,
       ));
+
+      // Quota exhausted on the API side. The plan ran out of daily
+      // scans — that's a billing condition, not spam. Record it for
+      // the admin dashboard panel and let the content through.
+      if ($response->httpCode === 402) {
+        $this->recordQuotaSkipped($response);
+        $this->circuitBreaker->recordFailure(
+          CircuitBreaker::KIND_QUOTA,
+          self::secondsUntilQuotaReset($response->getQuotaUsage()),
+        );
+        $this->logger->info('Spamtroll quota exceeded (@source) — message allowed through unscanned', [
+          '@source' => $source,
+        ]);
+        return Verdict::allow(Verdict::REASON_QUOTA);
+      }
+
+      if ($response->httpCode === 429) {
+        $this->circuitBreaker->recordFailure(
+          CircuitBreaker::KIND_RATE_LIMITED,
+          RetryAfter::parse($this->httpClient->getLastHeaders()['retry-after'] ?? NULL),
+        );
+        $this->logger->warning('Spamtroll rate limit hit (@source) — content allowed through unscanned', [
+          '@source' => $source,
+        ]);
+        return Verdict::allow(Verdict::REASON_RATE_LIMITED);
+      }
+
+      if (!$response->success) {
+        if ($response->httpCode === 403) {
+          // The account is suspended or the platform is switched off. Neither
+          // heals within a request, and both leave the site unprotected
+          // silently — hence the error level and the recorded timestamp.
+          $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_AUTH);
+          $this->logger->error('Spamtroll refused the request (@source): the account or platform is disabled.', [
+            '@source' => $source,
+          ]);
+          return Verdict::allow(Verdict::REASON_AUTH_ERROR);
+        }
+
+        $this->logger->warning('Spamtroll API returned an error (@source): @err', [
+          '@source' => $source,
+          '@err' => $response->error ?? 'unknown',
+        ]);
+        return Verdict::allow(Verdict::REASON_API_ERROR);
+      }
+
+      $this->circuitBreaker->recordSuccess();
+
+      // The backend's verdict, not a second opinion computed here. The
+      // module used to discard `status` and re-derive the decision from
+      // min(1.0, spam_score / 30) against local thresholds of 0.7 and 0.4,
+      // while the backend decides on the raw scale at 15.0 and 5.0 — a gap
+      // of 21.0 and 12.0. Content the API had marked `blocked` was merely
+      // held, and content marked `suspicious` was published. The gap was
+      // also unfixable from the outside: the backend lets a platform
+      // override its own threshold, so lowering it in the dashboard changed
+      // what the API returned and nothing about what the site did.
+      $verdict = Verdict::fromResponse($response, $this->actionMap);
     }
-    catch (SpamtrollException $e) {
-      // Fail-open: allow the content through and log for diagnostics.
-      $this->logger->warning('Spamtroll scan failed (@source) — allowing content through: @msg', [
+    catch (AuthenticationException $e) {
+      // 401. The SDK turns this into an exception rather than a response, so
+      // it has to be recognised by type, not by an error code — the backend
+      // has no INVALID_API_KEY code at all.
+      $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_AUTH);
+      $this->logger->error('Spamtroll rejected the API key (@source) — content allowed through unscanned: @msg', [
         '@source' => $source,
         '@msg' => $e->getMessage(),
       ]);
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_AUTH_ERROR);
     }
-
-    // Quota exhausted on the API side. The plan ran out of daily
-    // scans — that's a billing condition, not spam. Record it for
-    // the admin dashboard panel and let the content through.
-    if ($response->httpCode === 402) {
-      $this->recordQuotaSkipped($response);
-      $this->logger->info('Spamtroll quota exceeded (@source) — message allowed through unscanned', [
+    catch (\Throwable $e) {
+      // Fail-open: allow the content through and log for diagnostics.
+      $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_TRANSPORT);
+      $this->logger->warning('Spamtroll scan failed (@source) — allowing content through: @class: @msg @file:@line', [
         '@source' => $source,
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+        '@file' => $e->getFile(),
+        '@line' => $e->getLine(),
       ]);
-      return CheckResult::allow();
+      return Verdict::allow(Verdict::REASON_TRANSPORT_ERROR);
+    }
+    finally {
+      $this->httpClient->setDeadline(NULL);
     }
 
-    if (!$response->success) {
-      $this->logger->warning('Spamtroll API returned an error (@source): @err', [
-        '@source' => $source,
-        '@err' => $response->error ?? 'unknown',
-      ]);
-      return CheckResult::allow();
-    }
-
-    $score = $response->getSpamScore();
-    $status = $this->statusFor($score);
-    $action = $this->actionFor($score);
-    $symbols = $response->getSymbols();
-
-    $this->scanLogger->log(new LogEntry(
+    $this->safeLog(new LogEntry(
       source: $source,
-      status: $status,
-      action: $action,
-      score: $score,
+      status: $verdict->status,
+      action: $verdict->action,
+      score: $verdict->rawScore,
       contentHash: md5($content),
       ip: $ip ?? '',
       email: $email ?? '',
       username: $username ?? '',
-      symbols: $symbols,
+      symbols: $verdict->symbols,
     ));
 
-    return new CheckResult($action, $score, $status, $symbols);
+    return $verdict;
   }
 
   /**
-   * Returns the local action for a normalized score.
+   * Seconds until the daily quota resets, from the 402 usage block.
+   *
+   * The contract documents reset_at as UTC midnight in the
+   * 2006-01-02T15:04:05Z layout, but it is optional, so an unparseable or
+   * missing value has to fall back rather than open the circuit forever.
+   *
+   * @param array<string, mixed> $usage
+   *   The error.usage block from a 402 response.
+   *
+   * @return int|null
+   *   Seconds to wait, or NULL to use the default cooldown.
    */
-  private function actionFor(float $score): string {
-    $config = $this->configFactory->get('spamtroll.settings');
-    $spam_threshold = (float) ($config->get('spam_threshold') ?? 0.7);
-    $suspicious_threshold = (float) ($config->get('suspicious_threshold') ?? 0.4);
-
-    if ($score >= $spam_threshold) {
-      return (string) ($config->get('action_blocked') ?: self::ACTION_BLOCK);
+  private static function secondsUntilQuotaReset(array $usage): ?int {
+    $resetAt = $usage['reset_at'] ?? NULL;
+    if (!is_string($resetAt) || $resetAt === '') {
+      return NULL;
     }
 
-    if ($score >= $suspicious_threshold) {
-      $action = (string) ($config->get('action_suspicious') ?: self::ACTION_MODERATE);
-      return $action === 'block' ? self::ACTION_BLOCK : self::ACTION_MODERATE;
+    $timestamp = strtotime($resetAt);
+    if ($timestamp === FALSE) {
+      return NULL;
     }
 
-    return self::ACTION_ALLOW;
+    $seconds = $timestamp - time();
+    return $seconds > 0 ? $seconds : NULL;
   }
 
   /**
-   * Returns the canonical status label for a normalized score.
+   * Writes a log row, never letting a storage failure reach the caller.
+   *
+   * Logger::log() has its own guard, but this one is what makes the guarantee
+   * structural: a future logger, or a decorator installed by another module,
+   * cannot turn bookkeeping into a lost comment.
+   *
+   * @param \Drupal\spamtroll\Service\LogEntry $entry
+   *   The row to persist.
    */
-  private function statusFor(float $score): string {
-    $config = $this->configFactory->get('spamtroll.settings');
-    $spam_threshold = (float) ($config->get('spam_threshold') ?? 0.7);
-    $suspicious_threshold = (float) ($config->get('suspicious_threshold') ?? 0.4);
-
-    if ($score >= $spam_threshold) {
-      return self::STATUS_BLOCKED;
+  private function safeLog(LogEntry $entry): void {
+    try {
+      $this->scanLogger->log($entry);
     }
-    if ($score >= $suspicious_threshold) {
-      return self::STATUS_SUSPICIOUS;
+    catch (\Throwable $e) {
+      $this->logger->warning('Could not record Spamtroll scan: @class: @msg', [
+        '@class' => get_class($e),
+        '@msg' => $e->getMessage(),
+      ]);
     }
-    return self::STATUS_SAFE;
   }
 
   /**
-   * Records a quota-exhausted scan in Drupal state. Storage is a
-   * single state key with per-day counts pruned to 30 days plus the
-   * most recent usage block from the API. Drupal\Core\State is the
-   * idiomatic place for "small dynamic data not part of config" and
-   * keeps us from minting a new schema for what is essentially a
-   * counter.
+   * Records a quota-exhausted scan in Drupal state.
+   *
+   * Storage is a single state key with per-day counts pruned to 30 days plus
+   * the most recent usage block from the API. Drupal\Core\State is the
+   * idiomatic place for "small dynamic data not part of config" and keeps us
+   * from minting a new schema for what is essentially a counter.
+   *
+   * @param \Spamtroll\Sdk\Response\CheckSpamResponse $response
+   *   The 402 response carrying the usage block.
    */
-  private function recordQuotaSkipped(\Spamtroll\Sdk\Response\CheckSpamResponse $response): void {
-    $state = \Drupal::state();
-    $stored = $state->get('spamtroll.quota_skipped_log', []);
+  private function recordQuotaSkipped(CheckSpamResponse $response): void {
+    $stored = $this->state->get('spamtroll.quota_skipped_log', []);
     if (!is_array($stored)) {
       $stored = [];
     }
@@ -222,8 +333,8 @@ final class Scanner {
       }
     }
 
-    $usage = method_exists($response, 'getQuotaUsage') ? $response->getQuotaUsage() : [];
-    $state->set('spamtroll.quota_skipped_log', [
+    $usage = $response->getQuotaUsage();
+    $this->state->set('spamtroll.quota_skipped_log', [
       'days' => $byDay,
       'last_at' => time(),
       'last_usage' => is_array($usage) ? $usage : [],
@@ -231,13 +342,19 @@ final class Scanner {
   }
 
   /**
-   * Public accessor for the admin-form panel that surfaces "X messages
-   * skipped because daily quota exhausted, upgrade your plan".
+   * Statistics for the admin-form quota panel.
+   *
+   * Surfaces "X messages skipped because the daily quota was exhausted,
+   * upgrade your plan".
+   *
+   * @param int $days
+   *   Size of the trailing window, in days.
    *
    * @return array{total: int, today: int, days: array<string,int>, last_usage: array<string,mixed>, last_at: int}
+   *   Aggregated counts over the trailing window.
    */
-  public static function getQuotaSkippedStats(int $days = 7): array {
-    $stored = \Drupal::state()->get('spamtroll.quota_skipped_log', []);
+  public function getQuotaSkippedStats(int $days = 7): array {
+    $stored = $this->state->get('spamtroll.quota_skipped_log', []);
     if (!is_array($stored)) {
       $stored = [];
     }

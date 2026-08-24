@@ -6,6 +6,7 @@ namespace Drupal\spamtroll\Hook;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\spamtroll\Service\AccessBypass;
 use Drupal\spamtroll\Service\Scanner;
 use Psr\Log\LoggerInterface;
 
@@ -21,6 +22,7 @@ final class EntityPresaveHook {
     private readonly Scanner $scanner,
     private readonly ConfigFactoryInterface $configFactory,
     private readonly LoggerInterface $logger,
+    private readonly AccessBypass $accessBypass,
   ) {}
 
   /**
@@ -32,6 +34,10 @@ final class EntityPresaveHook {
     }
 
     $type = $entity->getEntityTypeId();
+
+    if ($this->accessBypass->applies($type)) {
+      return;
+    }
     if ($type === 'user') {
       $this->handleUser($entity);
       return;
@@ -58,14 +64,14 @@ final class EntityPresaveHook {
       return;
     }
 
-    $result = $this->scanner->checkUserRegistration($username, $email);
+    $verdict = $this->scanner->checkUserRegistration($username, $email);
 
-    if ($result->isBlocked() || $result->isModerated()) {
+    if ($verdict->isBlocked() || $verdict->isModerated()) {
       if (\method_exists($entity, 'block')) {
         $entity->block();
       }
       $this->logger->notice('Held @kind registration for @name (@mail).', [
-        '@kind' => $result->isBlocked() ? 'spam' : 'suspicious',
+        '@kind' => $verdict->isBlocked() ? 'spam' : 'suspicious',
         '@name' => $username,
         '@mail' => $email,
       ]);
@@ -90,12 +96,12 @@ final class EntityPresaveHook {
       }
     }
 
-    $result = $this->scanner->checkComment($body, $author, $email);
+    $verdict = $this->scanner->checkComment($body, $author, $email);
 
-    if (($result->isBlocked() || $result->isModerated()) && \method_exists($entity, 'setUnpublished')) {
+    if (($verdict->isBlocked() || $verdict->isModerated()) && \method_exists($entity, 'setUnpublished')) {
       $entity->setUnpublished();
       $this->logger->notice('Held @kind comment by @name for review.', [
-        '@kind' => $result->isBlocked() ? 'spam' : 'suspicious',
+        '@kind' => $verdict->isBlocked() ? 'spam' : 'suspicious',
         '@name' => $author,
       ]);
     }

@@ -38,6 +38,9 @@ final class DrupalHttpClientTest extends TestCase {
     return new DrupalHttpClient($factory, new NullLogger());
   }
 
+  /**
+   * Returns2xx as http response.
+   */
   public function testReturns2xxAsHttpResponse(): void {
     $handler = new MockHandler([
       new Psr7Response(200, [], '{"ok":true}'),
@@ -50,6 +53,9 @@ final class DrupalHttpClientTest extends TestCase {
     self::assertSame('{"ok":true}', $response->body);
   }
 
+  /**
+   * Returns4xx as http response.
+   */
   public function testReturns4xxAsHttpResponse(): void {
     $handler = new MockHandler([
       new Psr7Response(401, [], '{"error":"bad key"}'),
@@ -61,6 +67,9 @@ final class DrupalHttpClientTest extends TestCase {
     self::assertSame(401, $response->statusCode);
   }
 
+  /**
+   * Returns5xx as http response.
+   */
   public function testReturns5xxAsHttpResponse(): void {
     $handler = new MockHandler([
       new Psr7Response(503, [], '{"error":"down"}'),
@@ -72,6 +81,9 @@ final class DrupalHttpClientTest extends TestCase {
     self::assertSame(503, $response->statusCode);
   }
 
+  /**
+   * Timeout maps to timeout exception.
+   */
   public function testTimeoutMapsToTimeoutException(): void {
     $handler = new MockHandler([
       new ConnectException(
@@ -85,6 +97,9 @@ final class DrupalHttpClientTest extends TestCase {
     $client->send('GET', 'https://api.test/scan/status', [], NULL, 5);
   }
 
+  /**
+   * Connect failure maps to connection exception.
+   */
   public function testConnectFailureMapsToConnectionException(): void {
     $handler = new MockHandler([
       new ConnectException(
@@ -98,6 +113,9 @@ final class DrupalHttpClientTest extends TestCase {
     $client->send('GET', 'https://api.test/scan/status', [], NULL, 5);
   }
 
+  /**
+   * Post body is forwarded.
+   */
   public function testPostBodyIsForwarded(): void {
     $handler = new MockHandler([
       new Psr7Response(200, [], '{"ok":true}'),

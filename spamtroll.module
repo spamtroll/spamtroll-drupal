@@ -1,11 +1,11 @@
 <?php
 
-declare(strict_types=1);
-
 /**
  * @file
  * Module hooks for Spamtroll.
  */
+
+declare(strict_types=1);
 
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
@@ -27,23 +27,68 @@ function spamtroll_help(string $route_name, RouteMatchInterface $route_match): s
  * Removes log entries older than the retention window.
  */
 function spamtroll_cron(): void {
-  /** @var \Drupal\Core\Config\ConfigFactoryInterface $config_factory */
-  $config_factory = \Drupal::service('config.factory');
-  $retention = (int) $config_factory->get('spamtroll.settings')->get('log_retention_days');
-  if ($retention <= 0) {
-    return;
-  }
+  try {
+    /** @var \Drupal\Core\Config\ConfigFactoryInterface $config_factory */
+    $config_factory = \Drupal::service('config.factory');
+    $retention = (int) $config_factory->get('spamtroll.settings')->get('log_retention_days');
+    if ($retention <= 0) {
+      return;
+    }
 
-  /** @var \Drupal\spamtroll\Service\Logger $logger */
-  $logger = \Drupal::service('spamtroll.logger');
-  $logger->cleanup($retention);
+    /** @var \Drupal\spamtroll\Service\Logger $logger */
+    $logger = \Drupal::service('spamtroll.logger');
+    $logger->cleanup($retention);
+  }
+  catch (\Throwable $e) {
+    spamtroll_log_hook_failure('cron', $e);
+  }
 }
 
 /**
  * Implements hook_entity_presave().
+ *
+ * The body is one service call wrapped in a catch-all, and that shape is
+ * load-bearing rather than defensive style. This function runs inside the
+ * transaction SqlContentEntityStorage::save() opens; anything that escapes
+ * rolls it back and raises EntityStorageException, so the visitor's
+ * registration or comment is simply lost. The service's own guard cannot
+ * cover the container lookup on the line above it: a renamed service, a
+ * half-rebuilt container or a services.yml that has drifted from the
+ * constructor raise ServiceNotFoundException or ArgumentCountError before
+ * any of our code exists. \Throwable rather than \Exception because core's
+ * own handler only catches \Exception, so an \Error would slip past it.
  */
 function spamtroll_entity_presave(EntityInterface $entity): void {
-  /** @var \Drupal\spamtroll\Hook\EntityPresaveHook $hook */
-  $hook = \Drupal::service('spamtroll.entity_presave_hook');
-  $hook->handle($entity);
+  try {
+    /** @var \Drupal\spamtroll\Hook\EntityPresaveHook $hook */
+    $hook = \Drupal::service('spamtroll.entity_presave_hook');
+    $hook->handle($entity);
+  }
+  catch (\Throwable $e) {
+    spamtroll_log_hook_failure('entity_presave', $e);
+  }
+}
+
+/**
+ * Records a hook failure without ever raising one of its own.
+ *
+ * @param string $hook
+ *   Name of the failing hook, for the log message.
+ * @param \Throwable $error
+ *   The throwable that was contained.
+ */
+function spamtroll_log_hook_failure(string $hook, \Throwable $error): void {
+  try {
+    \Drupal::logger('spamtroll')->error('Spamtroll @hook failed, content allowed through: @class: @msg @file:@line', [
+      '@hook' => $hook,
+      '@class' => get_class($error),
+      '@msg' => $error->getMessage(),
+      '@file' => $error->getFile(),
+      '@line' => $error->getLine(),
+    ]);
+  }
+  catch (\Throwable) {
+    // If even the logger channel is unreachable there is nothing useful left
+    // to do, and raising from here would defeat the whole point of the guard.
+  }
 }
