@@ -11,8 +11,6 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response as Psr7Response;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\NullLogger;
@@ -41,9 +39,10 @@ use Psr\Log\NullLogger;
  * equivalent.
  *
  * This finding does not appear in the audit report.
+ *
+ * @covers \Drupal\spamtroll\Service\DrupalHttpClient
+ * @group spamtroll_failopen
  */
-#[CoversClass(DrupalHttpClient::class)]
-#[Group('spamtroll_failopen')]
 final class DrupalHttpClientRedirectTest extends TestCase {
 
   /**

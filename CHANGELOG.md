@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- CI failed to install on PHP 8.2 at all. Drupal 11 declares `"php": ">=8.3.0"`, so on 8.2 the only resolvable core is Drupal 10 — which pins `sebastian/diff` to `^4` and therefore excludes PHPUnit 10.5. Composer reported the `sebastian/diff` conflict rather than the PHP one, which made a platform limit look like a dependency bug. The matrix now pins Drupal 10 on the PHP 8.2 leg and Drupal 11 on 8.3 and 8.4, so all three supported combinations are tested instead of one being red.
+
+### Changed
+- `require-dev` allows `"phpunit/phpunit": "^9.6 || ^10.5"`, and the unit suite uses `@dataProvider` / `@covers` / `@group` annotations rather than PHPUnit attributes, so it runs under both. Attributes are ignored in silence by PHPUnit 9: a data-provider test would have run once with no arguments and failed on the argument count. `phpunit.xml.dist` is likewise restricted to elements both majors accept — PHPUnit 9 refuses a 10.x configuration outright.
+
 ### Added
 - **Content whose provenance already answers the question is no longer scanned.** An administrator adding an account at `/admin/people/create` had it screened like a stranger's, and could have a colleague blocked by a false positive; `drush migrate:import` of ten thousand accounts became ten thousand synchronous API calls, past the 100/min rate limit in seconds and through the daily plan quota shortly after — leaving the site's real traffic unscanned for the rest of the day. `AccessBypass` now skips the scan for CLI processes, for a new `bypass spamtroll` permission, and for anyone already trusted with the entity type (`administer users`, `administer comments`, `skip comment approval`).
 - `$settings['spamtroll_disabled'] = TRUE` in `settings.php` switches scanning off without uninstalling anything, and works when the database is the problem. `$settings['spamtroll_scan_cli'] = TRUE` opts CLI work back in for sites that want it.

@@ -15,9 +15,6 @@ use Drupal\spamtroll\Service\Scanner;
 use Drupal\Tests\spamtroll\Support\ApiFixtures;
 use Drupal\Tests\spamtroll\Support\ArrayState;
 use Drupal\Tests\spamtroll\Support\RecordingHttpClient;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -41,9 +38,9 @@ use Symfony\Component\HttpFoundation\RequestStack;
  *      the log can tell a revoked key from a network outage.
  *
  * @group spamtroll_failopen
+ *
+ * @covers \Drupal\spamtroll\Service\Scanner
  */
-#[CoversClass(Scanner::class)]
-#[Group('spamtroll_failopen')]
 final class FailOpenMatrixTest extends TestCase {
 
   /**
@@ -71,8 +68,9 @@ final class FailOpenMatrixTest extends TestCase {
    *   Reason the verdict must carry.
    * @param int $maxCalls
    *   Most HTTP requests the module may make.
+   *
+   * @dataProvider matrix
    */
-  #[DataProvider('matrix')]
   public function testMatrixRow(mixed $outcome, string $expectedAction, string $expectedReason, int $maxCalls): void {
     $http = new RecordingHttpClient([$outcome]);
     $scanner = $this->buildScanner($http);
@@ -103,8 +101,9 @@ final class FailOpenMatrixTest extends TestCase {
    *   Unused; the provider is shared.
    * @param int $maxCalls
    *   Unused; the provider is shared.
+   *
+   * @dataProvider matrix
    */
-  #[DataProvider('matrix')]
   public function testMatrixRowNeverThrows(mixed $outcome, string $expectedAction, string $expectedReason, int $maxCalls): void {
     $scanner = $this->buildScanner(new RecordingHttpClient([$outcome]));
 

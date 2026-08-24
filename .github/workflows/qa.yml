@@ -7,12 +7,32 @@ on:
 
 jobs:
   static:
-    name: Static analysis (PHP ${{ matrix.php }})
+    name: Static analysis (PHP ${{ matrix.php }}, Drupal ${{ matrix.core }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3', '8.4']
+        include:
+          # Not a plain PHP matrix, and please do not turn it back into one.
+          #
+          # Drupal 11 requires PHP >= 8.3 (drupal/core 11.x, "php": ">=8.3.0"),
+          # so on PHP 8.2 the only resolvable core is Drupal 10 — and every
+          # current Drupal 10 release pins sebastian/diff to ^4, which pins
+          # PHPUnit to 9.6, because PHPUnit 10.5 wants sebastian/diff ^5.1.1.
+          # Left to resolve freely on 8.2, Composer reports the sebastian/diff
+          # conflict rather than the PHP one, which is why this looks like a
+          # dependency problem and is actually a platform one.
+          #
+          # Both combinations are supported and both are tested here. The
+          # module's own require-dev allows "phpunit/phpunit": "^9.6 || ^10.5"
+          # for exactly this reason, and the test suite uses annotations
+          # rather than PHPUnit attributes so it runs under both.
+          - php: '8.2'
+            core: '^10'
+          - php: '8.3'
+            core: '^11'
+          - php: '8.4'
+            core: '^11'
 
     steps:
       - uses: actions/checkout@v4
@@ -21,11 +41,18 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
+          # drupal/core requires ext-gd on both majors.
+          extensions: gd
           coverage: none
           tools: composer:v2
 
-      - name: Install dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
+      - name: Install dependencies (Drupal ${{ matrix.core }})
+        # `update --with` rather than `install`: composer.lock is not
+        # committed, so there is nothing to install from, and the narrowing
+        # has to be applied at resolution time.
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress \
+            --with "drupal/core:${{ matrix.core }}"
 
       - name: PHP_CodeSniffer
         run: vendor/bin/phpcs
@@ -34,12 +61,32 @@ jobs:
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 
   unit:
-    name: Unit (PHP ${{ matrix.php }})
+    name: Unit (PHP ${{ matrix.php }}, Drupal ${{ matrix.core }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3', '8.4']
+        include:
+          # Not a plain PHP matrix, and please do not turn it back into one.
+          #
+          # Drupal 11 requires PHP >= 8.3 (drupal/core 11.x, "php": ">=8.3.0"),
+          # so on PHP 8.2 the only resolvable core is Drupal 10 — and every
+          # current Drupal 10 release pins sebastian/diff to ^4, which pins
+          # PHPUnit to 9.6, because PHPUnit 10.5 wants sebastian/diff ^5.1.1.
+          # Left to resolve freely on 8.2, Composer reports the sebastian/diff
+          # conflict rather than the PHP one, which is why this looks like a
+          # dependency problem and is actually a platform one.
+          #
+          # Both combinations are supported and both are tested here. The
+          # module's own require-dev allows "phpunit/phpunit": "^9.6 || ^10.5"
+          # for exactly this reason, and the test suite uses annotations
+          # rather than PHPUnit attributes so it runs under both.
+          - php: '8.2'
+            core: '^10'
+          - php: '8.3'
+            core: '^11'
+          - php: '8.4'
+            core: '^11'
 
     steps:
       - uses: actions/checkout@v4
@@ -48,11 +95,18 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
+          # drupal/core requires ext-gd on both majors.
+          extensions: gd
           coverage: none
           tools: composer:v2
 
-      - name: Install dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
+      - name: Install dependencies (Drupal ${{ matrix.core }})
+        # `update --with` rather than `install`: composer.lock is not
+        # committed, so there is nothing to install from, and the narrowing
+        # has to be applied at resolution time.
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress \
+            --with "drupal/core:${{ matrix.core }}"
 
       - name: PHPUnit (unit)
         run: vendor/bin/phpunit --testsuite unit --no-coverage
@@ -74,11 +128,18 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: gd
           coverage: none
           tools: composer:v2
 
       - name: Install dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
+        # One combination on purpose: this is a required check, and a matrix
+        # would turn it into three check names in the branch protection rules.
+        # The `unit` job already runs these same tests on PHP 8.2 with Drupal
+        # 10 and on 8.4 with Drupal 11.
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress \
+            --with "drupal/core:^11"
 
       - name: PHPUnit (fail-open group)
         run: vendor/bin/phpunit --testsuite unit --group spamtroll_failopen --no-coverage

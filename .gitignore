@@ -5,3 +5,4 @@
 .phpstan-cache/
 composer.lock
 /autoload.php
+/autoload_runtime.php

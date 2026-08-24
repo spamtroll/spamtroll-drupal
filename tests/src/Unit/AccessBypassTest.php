@@ -7,8 +7,6 @@ namespace Drupal\Tests\spamtroll\Unit;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\spamtroll\Service\AccessBypass;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -16,7 +14,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @covers \Drupal\spamtroll\Service\AccessBypass
  */
-#[CoversClass(AccessBypass::class)]
 final class AccessBypassTest extends TestCase {
 
   /**
@@ -47,8 +44,9 @@ final class AccessBypassTest extends TestCase {
 
   /**
    * Someone already trusted with the entity type is not screened.
+   *
+   * @dataProvider trustedPermissions
    */
-  #[DataProvider('trustedPermissions')]
   public function testTrustedPermissionsBypass(string $entityType, string $permission): void {
     $this->pretendThisIsWebRequest();
     $bypass = new AccessBypass($this->accountWith([$permission]));
