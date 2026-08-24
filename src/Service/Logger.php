@@ -73,16 +73,24 @@ class Logger {
    * Returns the most recent log rows for the admin overview page.
    *
    * @return array<int, array<string, mixed>>
+   *   Rows keyed by column name.
    */
   public function recent(int $limit = 100): array {
     try {
+      // fetchAll() is called without a mode on purpose: Drupal 11.2 deprecated
+      // the integer \PDO::FETCH_* constants in favour of the FetchAs enum,
+      // which does not exist on Drupal 10. The default mode returns stdClass
+      // rows on both, so casting here is the only version-agnostic spelling.
       $rows = $this->database->select(self::TABLE, 'l')
         ->fields('l')
         ->orderBy('created', 'DESC')
         ->range(0, $limit)
         ->execute()
-        ->fetchAll(\PDO::FETCH_ASSOC);
-      return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
+        ->fetchAll();
+      return array_values(array_map(
+        static fn ($row): array => (array) $row,
+        is_array($rows) ? $rows : [],
+      ));
     }
     catch (DatabaseException $e) {
       $this->logger->warning('Could not read Spamtroll log: @msg', ['@msg' => $e->getMessage()]);

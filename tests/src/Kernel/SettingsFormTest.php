@@ -7,7 +7,7 @@ namespace Drupal\Tests\spamtroll\Kernel;
 use Drupal\KernelTests\KernelTestBase;
 
 /**
- * Verifies the Spamtroll settings config object loads with the shipped defaults.
+ * Verifies the settings config object loads with the shipped defaults.
  *
  * @group spamtroll
  */
@@ -28,6 +28,9 @@ final class SettingsFormTest extends KernelTestBase {
     $this->installConfig(['spamtroll']);
   }
 
+  /**
+   * Default config shipped.
+   */
   public function testDefaultConfigShipped(): void {
     $config = $this->config('spamtroll.settings');
     self::assertSame('', $config->get('api_key'));

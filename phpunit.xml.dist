@@ -7,10 +7,25 @@
          executionOrder="random"
          failOnWarning="true"
          failOnRisky="true"
+         defaultTestSuite="unit"
          beStrictAboutOutputDuringTests="true">
+    <!--
+      Standalone configuration: only the `unit` suite is runnable from the
+      module checkout, because kernel and functional tests need Drupal's own
+      bootstrap (core/tests/bootstrap.php) plus SIMPLETEST_DB. The kernel and
+      functional suites are declared here so that "testsuite kernel" is a
+      valid selector everywhere, but they are actually executed through
+      phpunit.drupal.xml.dist inside a built site — see README, "Development".
+    -->
     <testsuites>
         <testsuite name="unit">
             <directory>tests/src/Unit</directory>
+        </testsuite>
+        <testsuite name="kernel">
+            <directory>tests/src/Kernel</directory>
+        </testsuite>
+        <testsuite name="functional">
+            <directory>tests/src/Functional</directory>
         </testsuite>
     </testsuites>
     <source>

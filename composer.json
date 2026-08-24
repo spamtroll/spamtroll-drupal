@@ -43,14 +43,16 @@
             "drupal/core-vendor-hardening": true,
             "php-http/discovery": true,
             "phpstan/extension-installer": true,
-            "tbachert/spi": true
+            "tbachert/spi": true,
+            "symfony/runtime": false
         },
         "sort-packages": true
     },
     "scripts": {
         "phpcs": "phpcs",
         "phpstan": "phpstan analyse --memory-limit=1G",
-        "test": "phpunit",
+        "test": "phpunit --testsuite unit",
+        "test:failopen": "phpunit --testsuite unit --group spamtroll_failopen",
         "qa": [
             "@phpcs",
             "@phpstan",
