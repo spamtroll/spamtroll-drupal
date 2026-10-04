@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-10-04
+
+### Packaging
+- First GitHub release ships the module without a nested vendor or Drupal core tree. Composer now declares the documented and tested PHP 8.2 minimum.
+
 ### Fixed
 - CI failed to install on PHP 8.2 at all. Drupal 11 declares `"php": ">=8.3.0"`, so on 8.2 the only resolvable core is Drupal 10 — which pins `sebastian/diff` to `^4` and therefore excludes PHPUnit 10.5. Composer reported the `sebastian/diff` conflict rather than the PHP one, which made a platform limit look like a dependency bug. The matrix now pins Drupal 10 on the PHP 8.2 leg and Drupal 11 on 8.3 and 8.4, so all three supported combinations are tested instead of one being red.
 
