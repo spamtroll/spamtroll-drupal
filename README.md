@@ -18,10 +18,8 @@ That PHP 8.2 gap is Drupal's constraint, not this module's: `drupal/core`
 11.x declares `"php": ">=8.3.0"`, so a site on PHP 8.2 cannot run Drupal
 11 with or without Spamtroll.
 
-The module's own baseline is PHP **8.2**, and CI tests all three
-supported combinations above. `composer.json` still declares
-`"php": ">=8.1"`; nothing below 8.2 is tested, so treat 8.2 as the floor
-until that constraint is raised.
+The module's own baseline is PHP **8.2**, declared in `composer.json`,
+and CI tests all three supported combinations above.
 
 You also need a Spamtroll API key — sign up at <https://spamtroll.io>.
 
@@ -34,6 +32,22 @@ drush en spamtroll
 
 Then visit **Configuration → System → Spamtroll**
 (`/admin/config/system/spamtroll`) to paste your API key.
+
+### Installing the GitHub release archive
+
+Extract `spamtroll-drupal-0.2.0.tar.gz` into `web/modules/custom/` (or the
+custom modules directory for your site layout). The archive contains a single
+`spamtroll/` directory and deliberately excludes `vendor/` and Drupal core.
+From the Drupal project root, install the API dependency before enabling:
+
+```bash
+composer require spamtroll/php-sdk:^0.9
+drush en spamtroll
+```
+
+The site's Composer autoloader provides the SDK. Never copy this repository's
+development `vendor/` directory into a live module installation.
+To build the archive from source, run `bash dev/build-release.sh`.
 
 ## Configuration
 
