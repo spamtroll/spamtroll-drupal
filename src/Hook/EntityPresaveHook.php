@@ -49,6 +49,11 @@ final class EntityPresaveHook {
 
   /**
    * Scans a brand-new user account.
+   *
+   * Block and moderate converge here on purpose. A user entity exposes a
+   * single hold state — blocked — so "reject the submission" and "queue for
+   * moderation" cannot be told apart in presave; the distinction survives in
+   * the audit trail below and in the scan log's action column.
    */
   private function handleUser(EntityInterface $entity): void {
     if (!$this->configFactory->get('spamtroll.settings')->get('check_user_register')) {
@@ -66,7 +71,7 @@ final class EntityPresaveHook {
 
     $verdict = $this->scanner->checkUserRegistration($username, $email);
 
-    if ($verdict->isBlocked() || $verdict->isModerated()) {
+    if (!$verdict->isAllowed()) {
       if (\method_exists($entity, 'block')) {
         $entity->block();
       }
@@ -80,6 +85,12 @@ final class EntityPresaveHook {
 
   /**
    * Scans a brand-new comment.
+   *
+   * Block and moderate converge here on purpose. A comment exposes a single
+   * hold state — unpublished, which is the moderation queue — so "reject the
+   * submission" and "queue for moderation" cannot be told apart in presave;
+   * the distinction survives in the audit trail below and in the scan log's
+   * action column.
    */
   private function handleComment(EntityInterface $entity): void {
     if (!$this->configFactory->get('spamtroll.settings')->get('check_comments')) {
@@ -88,8 +99,16 @@ final class EntityPresaveHook {
 
     $body = $this->extractBody($entity);
     $author = (string) (\method_exists($entity, 'getAuthorName') ? $entity->getAuthorName() : '');
+    // Anonymous posters have no user account: their address lives in the
+    // comment's own mail field, and the owner is uid 0, whose user entity
+    // carries no address. Reading the owner first, as before, scanned every
+    // anonymous comment with an empty email. The owner address stays as the
+    // fallback for authenticated comments, whose mail field is empty.
     $email = '';
-    if (\method_exists($entity, 'getOwner')) {
+    if (\method_exists($entity, 'getAuthorEmail')) {
+      $email = (string) ($entity->getAuthorEmail() ?? '');
+    }
+    if ($email === '' && \method_exists($entity, 'getOwner')) {
       $owner = $entity->getOwner();
       if ($owner !== NULL && \method_exists($owner, 'getEmail')) {
         $email = (string) ($owner->getEmail() ?? '');
@@ -98,7 +117,7 @@ final class EntityPresaveHook {
 
     $verdict = $this->scanner->checkComment($body, $author, $email);
 
-    if (($verdict->isBlocked() || $verdict->isModerated()) && \method_exists($entity, 'setUnpublished')) {
+    if (!$verdict->isAllowed() && \method_exists($entity, 'setUnpublished')) {
       $entity->setUnpublished();
       $this->logger->notice('Held @kind comment by @name for review.', [
         '@kind' => $verdict->isBlocked() ? 'spam' : 'suspicious',

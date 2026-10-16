@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\spamtroll\Service;
 
+use Drupal\Component\Serialization\Yaml;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Spamtroll\Sdk\Client;
 use Spamtroll\Sdk\ClientConfig;
@@ -15,10 +16,30 @@ use Spamtroll\Sdk\Http\HttpClientInterface;
  */
 final class ClientFactory {
 
+  /**
+   * Prefix of the User-Agent sent with every API call.
+   */
+  public const USER_AGENT_PREFIX = 'spamtroll-drupal/';
+
   public function __construct(
     private readonly ConfigFactoryInterface $configFactory,
     private readonly HttpClientInterface $httpClient,
   ) {}
+
+  /**
+   * The User-Agent sent with every API call.
+   *
+   * The version is read from spamtroll.info.yml — the single source — rather
+   * than hardcoded, so a release can no longer ship a stale one. Read from
+   * disk (rather than the extension list service) so the constructor keeps
+   * its shape and the value stays available wherever a client is built.
+   *
+   * @return string
+   *   User-Agent string, e.g. 'spamtroll-drupal/0.2.0'.
+   */
+  public static function userAgent(): string {
+    return self::USER_AGENT_PREFIX . self::moduleVersion();
+  }
 
   /**
    * Returns a Client wired to the saved configuration.
@@ -53,10 +74,43 @@ final class ClientFactory {
       $timeout,
       1,
       0,
-      'spamtroll-drupal/0.1.0',
+      self::userAgent(),
     );
 
     return new Client($api_key, $client_config, $this->httpClient);
+  }
+
+  /**
+   * The module version from spamtroll.info.yml, memoized per request.
+   *
+   * A scan runs on the visitor's request, so this must not re-read and
+   * re-parse the file on every call. The static caches the answer; a release
+   * that bumps info.yml ships a new process anyway.
+   *
+   * @return string
+   *   The info.yml version, or '0.0.0' when it cannot be read.
+   */
+  private static function moduleVersion(): string {
+    static $version = NULL;
+    if (is_string($version)) {
+      return $version;
+    }
+
+    $version = '0.0.0';
+    $file = dirname(__DIR__, 2) . '/spamtroll.info.yml';
+    if (is_readable($file)) {
+      try {
+        $info = Yaml::decode((string) file_get_contents($file));
+        if (is_array($info) && isset($info['version']) && is_string($info['version']) && $info['version'] !== '') {
+          $version = $info['version'];
+        }
+      }
+      catch (\Throwable) {
+        // Keep the fallback: an unreadable version must not break the scan.
+      }
+    }
+
+    return $version;
   }
 
   /**

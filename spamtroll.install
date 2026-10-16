@@ -102,6 +102,25 @@ function spamtroll_schema(): array {
 }
 
 /**
+ * Implements hook_uninstall().
+ *
+ * State is the module's scratchpad, not its configuration: uninstall removes
+ * the config and the schema-defined tables by itself, but these keys would
+ * otherwise survive it. Each literal below names its owner so the next key
+ * added here is easy to place.
+ */
+function spamtroll_uninstall(): void {
+  \Drupal::state()->deleteMultiple([
+    // CircuitBreaker::STATE_KEY: the open-circuit record and counters.
+    'spamtroll.circuit',
+    // CircuitBreaker::AUTH_FAILURE_KEY: the last auth-refusal timestamp.
+    'spamtroll.last_auth_failure',
+    // Scanner::recordQuotaSkipped(): per-day quota-exhaustion counts.
+    'spamtroll.quota_skipped_log',
+  ]);
+}
+
+/**
  * Clamp the HTTP timeout to the new 10-second ceiling.
  */
 function spamtroll_update_10001(): string {

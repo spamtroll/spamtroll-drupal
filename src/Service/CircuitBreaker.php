@@ -25,6 +25,19 @@ use Drupal\Core\State\StateInterface;
 final class CircuitBreaker {
 
   public const STATE_KEY = 'spamtroll.circuit';
+
+  /**
+   * Timestamp of the last authentication or authorisation refusal.
+   *
+   * Kept in state (rather than recomputed) so an operator can see when a
+   * revoked key or a disabled platform started leaving the site unprotected,
+   * and cleared by reset() and hook_uninstall() so it never outlives the
+   * module's own state. There is deliberately no reader method: the only
+   * in-module surface that could show it is the settings form, which is a
+   * separate change; until then the refusal is surfaced where it already
+   * is — the error-level watchdog entry and the open circuit's 'auth'
+   * reason — and the raw timestamp stays inspectable via the state store.
+   */
   public const AUTH_FAILURE_KEY = 'spamtroll.last_auth_failure';
 
   /**
@@ -150,18 +163,15 @@ final class CircuitBreaker {
   }
 
   /**
-   * Timestamp of the last authentication or authorisation refusal, or 0.
-   */
-  public function lastAuthFailure(): int {
-    $value = $this->state->get(self::AUTH_FAILURE_KEY, 0);
-    return is_int($value) ? $value : 0;
-  }
-
-  /**
    * Forgets everything, for uninstall and for the "test connection" button.
+   *
+   * Both keys: the auth-failure timestamp is circuit state too, and leaving
+   * it behind would report a stale refusal long after the operator fixed the
+   * key and re-tested the connection.
    */
   public function reset(): void {
     $this->state->delete(self::STATE_KEY);
+    $this->state->delete(self::AUTH_FAILURE_KEY);
   }
 
   /**

@@ -117,11 +117,30 @@ final class CircuitBreakerTest extends TestCase {
     $state = new ArrayState();
     $breaker = new CircuitBreaker($state, static fn (): int => self::NOW);
 
-    self::assertSame(0, $breaker->lastAuthFailure());
+    self::assertNull($state->get(CircuitBreaker::AUTH_FAILURE_KEY));
 
     $breaker->recordFailure(CircuitBreaker::KIND_AUTH);
 
-    self::assertSame(self::NOW, $breaker->lastAuthFailure());
+    self::assertSame(self::NOW, $state->get(CircuitBreaker::AUTH_FAILURE_KEY));
+  }
+
+  /**
+   * Reset forgets the auth-failure timestamp along with the circuit record.
+   *
+   * Otherwise a stale refusal would keep reporting itself long after the
+   * operator fixed the key and re-tested the connection.
+   */
+  public function testResetClearsAuthFailureStateToo(): void {
+    $state = new ArrayState();
+    $breaker = new CircuitBreaker($state, static fn (): int => self::NOW);
+
+    $breaker->recordFailure(CircuitBreaker::KIND_AUTH);
+    self::assertSame(self::NOW, $state->get(CircuitBreaker::AUTH_FAILURE_KEY));
+
+    $breaker->reset();
+
+    self::assertNull($state->get(CircuitBreaker::STATE_KEY));
+    self::assertNull($state->get(CircuitBreaker::AUTH_FAILURE_KEY));
   }
 
   /**

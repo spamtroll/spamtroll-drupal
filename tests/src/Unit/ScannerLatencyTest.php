@@ -157,7 +157,7 @@ final class ScannerLatencyTest extends TestCase {
     self::assertSame(Scanner::ACTION_ALLOW, $result->action);
     self::assertTrue($breaker->isOpen());
     self::assertSame(CircuitBreaker::KIND_AUTH, $breaker->reason());
-    self::assertGreaterThan(0, $breaker->lastAuthFailure());
+    self::assertGreaterThan(0, (int) $state->get(CircuitBreaker::AUTH_FAILURE_KEY, 0));
   }
 
   /**
