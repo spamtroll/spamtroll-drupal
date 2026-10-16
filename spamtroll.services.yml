@@ -26,6 +26,8 @@ services:
     class: Drupal\spamtroll\Service\CircuitBreaker
     arguments:
       - '@state'
+      - ~
+      - '@lock'
 
   spamtroll.action_map:
     class: Drupal\spamtroll\Service\ActionMap
@@ -44,6 +46,7 @@ services:
       - '@spamtroll.circuit_breaker'
       - '@spamtroll.http_client'
       - '@spamtroll.action_map'
+      - '@lock'
 
   spamtroll.access_bypass:
     class: Drupal\spamtroll\Service\AccessBypass

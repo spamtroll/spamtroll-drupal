@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\spamtroll\Service;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\State\StateInterface;
 use Psr\Log\LoggerInterface;
 use Spamtroll\Sdk\Exception\AuthenticationException;
@@ -31,6 +32,17 @@ final class Scanner {
   public const STATUS_SUSPICIOUS = Verdict::STATUS_SUSPICIOUS;
   public const STATUS_BLOCKED = Verdict::STATUS_BLOCKED;
 
+  /**
+   * Lock name guarding the quota counter's read-modify-write cycle.
+   *
+   * The per-day skip count is read, incremented and written back. Two 402s
+   * landing at once interleave those steps and one of the skips is never
+   * counted. Holding this lock across the whole cycle serializes the
+   * increments. The counter lives in State, never in editable config, so a
+   * concurrent admin save cannot be overwritten by it.
+   */
+  public const QUOTA_LOCK_NAME = 'spamtroll.quota_skipped';
+
   public function __construct(
     private readonly ClientFactory $clientFactory,
     private readonly Logger $scanLogger,
@@ -41,6 +53,7 @@ final class Scanner {
     private readonly CircuitBreaker $circuitBreaker,
     private readonly ObservableHttpClientInterface $httpClient,
     private readonly ActionMap $actionMap,
+    private readonly ?LockBackendInterface $lock = NULL,
   ) {}
 
   /**
@@ -318,27 +331,57 @@ final class Scanner {
    *   The 402 response carrying the usage block.
    */
   private function recordQuotaSkipped(CheckSpamResponse $response): void {
-    $stored = $this->state->get('spamtroll.quota_skipped_log', []);
-    if (!is_array($stored)) {
-      $stored = [];
-    }
-    $byDay = isset($stored['days']) && is_array($stored['days']) ? $stored['days'] : [];
-    $today = gmdate('Y-m-d');
-    $byDay[$today] = (isset($byDay[$today]) ? (int) $byDay[$today] : 0) + 1;
-
-    $cutoff = gmdate('Y-m-d', strtotime('-30 days'));
-    foreach (array_keys($byDay) as $day) {
-      if (!is_string($day) || $day < $cutoff) {
-        unset($byDay[$day]);
-      }
-    }
-
     $usage = $response->getQuotaUsage();
-    $this->state->set('spamtroll.quota_skipped_log', [
-      'days' => $byDay,
-      'last_at' => time(),
-      'last_usage' => is_array($usage) ? $usage : [],
-    ]);
+    $this->withQuotaLock(function () use ($usage): void {
+      $stored = $this->state->get('spamtroll.quota_skipped_log', []);
+      if (!is_array($stored)) {
+        $stored = [];
+      }
+      $byDay = isset($stored['days']) && is_array($stored['days']) ? $stored['days'] : [];
+      $today = gmdate('Y-m-d');
+      $byDay[$today] = (isset($byDay[$today]) ? (int) $byDay[$today] : 0) + 1;
+
+      $cutoff = gmdate('Y-m-d', strtotime('-30 days'));
+      foreach (array_keys($byDay) as $day) {
+        if (!is_string($day) || $day < $cutoff) {
+          unset($byDay[$day]);
+        }
+      }
+
+      $this->state->set('spamtroll.quota_skipped_log', [
+        'days' => $byDay,
+        'last_at' => time(),
+        'last_usage' => is_array($usage) ? $usage : [],
+      ]);
+    });
+  }
+
+  /**
+   * Runs quota bookkeeping while holding the quota lock, when available.
+   *
+   * @param \Closure $work
+   *   The read-modify-write cycle to serialize.
+   */
+  private function withQuotaLock(\Closure $work): void {
+    if ($this->lock === NULL) {
+      $work();
+      return;
+    }
+    $attempts = 0;
+    do {
+      if ($this->lock->acquire(self::QUOTA_LOCK_NAME)) {
+        try {
+          $work();
+        }
+        finally {
+          $this->lock->release(self::QUOTA_LOCK_NAME);
+        }
+        return;
+      }
+      $this->lock->wait(self::QUOTA_LOCK_NAME);
+      $attempts++;
+    } while ($attempts < 2);
+    $work();
   }
 
   /**

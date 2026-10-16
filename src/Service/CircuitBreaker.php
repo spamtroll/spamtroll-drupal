@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\spamtroll\Service;
 
+use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\State\StateInterface;
 
 /**
@@ -37,6 +38,16 @@ final class CircuitBreaker {
   public const KIND_TRANSPORT = 'transport';
 
   /**
+   * Lock name guarding the circuit record's read-modify-write cycle.
+   *
+   * The transport-failure counter is a read, an increment and a write. Two
+   * requests interleaving those steps lose one of the increments and the
+   * circuit opens a request late. Holding this lock across the whole cycle
+   * serializes the increments.
+   */
+  public const LOCK_NAME = 'spamtroll.circuit_breaker';
+
+  /**
    * How long each failure kind keeps the circuit open, in seconds.
    */
   private const DEFAULT_COOLDOWN = [
@@ -49,6 +60,7 @@ final class CircuitBreaker {
   public function __construct(
     private readonly StateInterface $state,
     private readonly ?\Closure $clock = NULL,
+    private readonly ?LockBackendInterface $lock = NULL,
   ) {}
 
   /**
@@ -82,11 +94,13 @@ final class CircuitBreaker {
    * Records a successful call, closing the circuit and clearing the counter.
    */
   public function recordSuccess(): void {
-    $stored = $this->read();
-    if ($stored === []) {
-      return;
-    }
-    $this->state->delete(self::STATE_KEY);
+    $this->withLock(function (): void {
+      $stored = $this->read();
+      if ($stored === []) {
+        return;
+      }
+      $this->state->delete(self::STATE_KEY);
+    });
   }
 
   /**
@@ -104,33 +118,35 @@ final class CircuitBreaker {
    *   Cooldown the server asked for, if any; NULL uses the default.
    */
   public function recordFailure(string $kind, ?int $seconds = NULL): void {
-    $stored = $this->read();
-    $now = $this->now();
-
     if ($kind === self::KIND_AUTH) {
-      $this->state->set(self::AUTH_FAILURE_KEY, $now);
+      $this->state->set(self::AUTH_FAILURE_KEY, $this->now());
     }
 
-    if ($kind === self::KIND_TRANSPORT) {
-      $failures = (isset($stored['failures']) && is_int($stored['failures']) ? $stored['failures'] : 0) + 1;
-      if ($failures < self::FAILURE_THRESHOLD) {
-        $this->write(['failures' => $failures]);
+    $this->withLock(function () use ($kind, $seconds): void {
+      $stored = $this->read();
+      $now = $this->now();
+
+      if ($kind === self::KIND_TRANSPORT) {
+        $failures = (isset($stored['failures']) && is_int($stored['failures']) ? $stored['failures'] : 0) + 1;
+        if ($failures < self::FAILURE_THRESHOLD) {
+          $this->write(['failures' => $failures]);
+          return;
+        }
+        $this->write([
+          'failures' => $failures,
+          'kind' => $kind,
+          'open_until' => $now + ($seconds ?? self::DEFAULT_COOLDOWN[$kind]),
+        ]);
         return;
       }
-      $this->write([
-        'failures' => $failures,
-        'kind' => $kind,
-        'open_until' => $now + ($seconds ?? self::DEFAULT_COOLDOWN[$kind]),
-      ]);
-      return;
-    }
 
-    $cooldown = $seconds ?? (self::DEFAULT_COOLDOWN[$kind] ?? self::DEFAULT_COOLDOWN[self::KIND_TRANSPORT]);
-    $this->write([
-      'failures' => 0,
-      'kind' => $kind,
-      'open_until' => $now + max(RetryAfter::MIN_SECONDS, min(RetryAfter::MAX_SECONDS, $cooldown)),
-    ]);
+      $cooldown = $seconds ?? (self::DEFAULT_COOLDOWN[$kind] ?? self::DEFAULT_COOLDOWN[self::KIND_TRANSPORT]);
+      $this->write([
+        'failures' => 0,
+        'kind' => $kind,
+        'open_until' => $now + max(RetryAfter::MIN_SECONDS, min(RetryAfter::MAX_SECONDS, $cooldown)),
+      ]);
+    });
   }
 
   /**
@@ -167,6 +183,40 @@ final class CircuitBreaker {
    */
   private function write(array $record): void {
     $this->state->set(self::STATE_KEY, $record);
+  }
+
+  /**
+   * Runs work while holding the circuit lock, when one is available.
+   *
+   * Without a lock (unit tests, and any caller that has not wired one) the
+   * work runs directly, exactly as before. When acquiring fails twice — the
+   * lock is held by a request that outlives the wait — the work still runs:
+   * a possibly lost increment is better than a lost submission, and the scan
+   * stays fail-open either way.
+   *
+   * @param \Closure $work
+   *   The read-modify-write cycle to serialize.
+   */
+  private function withLock(\Closure $work): void {
+    if ($this->lock === NULL) {
+      $work();
+      return;
+    }
+    $attempts = 0;
+    do {
+      if ($this->lock->acquire(self::LOCK_NAME)) {
+        try {
+          $work();
+        }
+        finally {
+          $this->lock->release(self::LOCK_NAME);
+        }
+        return;
+      }
+      $this->lock->wait(self::LOCK_NAME);
+      $attempts++;
+    } while ($attempts < 2);
+    $work();
   }
 
   /**
