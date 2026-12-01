@@ -26,35 +26,30 @@ That PHP 8.2 gap is Drupal's constraint, not this module's: `drupal/core`
 The module's own baseline is PHP **8.2**, declared in `composer.json`,
 and CI tests all three supported combinations above.
 
-You also need a Spamtroll API key — sign up at <https://spamtroll.io>.
+Create a Drupal integration in the [Spamtroll setup wizard](https://spamtroll.io/dashboard/setup) and copy its platform API key.
 
 ## Installation
 
-```bash
-composer require spamtroll/drupal
-drush en spamtroll
-```
-
-Then visit **Configuration → System → Spamtroll**
-(`/admin/config/system/spamtroll`) to paste your API key.
-
-### Installing the GitHub release archive
-
-Extract `spamtroll-drupal-0.2.0.tar.gz` into `web/modules/custom/` (or the
-custom modules directory for your site layout). The archive contains a single
-`spamtroll/` directory and deliberately excludes `vendor/` and Drupal core.
-From the Drupal project root, install the API dependency before enabling:
+Download the [module release archive](https://github.com/spamtroll/spamtroll-drupal/releases/latest).
+Extract its `spamtroll/` directory into `web/modules/custom/` or the equivalent
+directory for your document root. From the project root, install the SDK
+before enabling the module.
 
 ```bash
 composer require spamtroll/php-sdk:^0.9
-drush en spamtroll
 ```
+
+Enable **Spamtroll** under **Extend**, or run `vendor/bin/drush en spamtroll`
+if the project has Drush.
 
 The site's Composer autoloader provides the SDK. Never copy this repository's
 development `vendor/` directory into a live module installation.
 To build the archive from source, run `bash dev/build-release.sh`.
 
 ## Configuration
+
+Open **Configuration → System → Spamtroll**
+(`/admin/config/system/spamtroll`), paste your platform API key and save.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -69,6 +64,13 @@ To build the archive from source, run `bash dev/build-release.sh`.
 
 The settings form also exposes a **Test connection** button that calls
 `GET /scan/status` and reports back whether the API answered.
+
+## Verify the first scan
+
+Run **Test connection**, then submit a benign comment or new user registration
+through an enabled surface. Use a regular account or a guest to avoid trusted
+role bypass. Check **Reports → Spamtroll activity log** and confirm the first
+scan in the Spamtroll dashboard.
 
 ## Where the spam threshold lives
 
