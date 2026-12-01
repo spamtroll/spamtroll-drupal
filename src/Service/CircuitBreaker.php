@@ -12,7 +12,7 @@ use Drupal\Core\State\StateInterface;
  * Without this, every failure mode costs the full latency budget on every
  * single submission: a revoked key means each registration waits for a 401
  * it will get again; a 429 means the site keeps feeding the very limiter
- * that is rejecting it; an exhausted daily quota means hours of pointless
+ * that is rejecting it; an exhausted scan quota can lead to repeated pointless
  * round trips. The scan is fail-open either way, so those round trips buy
  * nothing at all — they only slow the visitor down and keep a database
  * transaction open while they wait.

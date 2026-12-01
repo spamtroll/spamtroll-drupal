@@ -71,7 +71,7 @@ final class AccessBypass {
 
     // Drush, cron run from the shell, migrations, tests. Opt-in rather than
     // opt-out because the failure mode of scanning a bulk import is not "a
-    // slow import" — it is a burnt daily quota and a site left unprotected
+    // slow import" — it is a burnt scan quota and a site left unprotected
     // against the traffic that actually matters.
     if (PHP_SAPI === 'cli' && !(bool) Settings::get(self::SCAN_CLI, FALSE)) {
       return TRUE;

@@ -80,12 +80,12 @@ final class SettingsForm extends ConfigFormBase {
         '#type' => 'item',
         '#markup' => '<div class="messages messages--warning">'
         . '<strong>' . $this->t('@n messages were not scanned in the last 7 days.', ['@n' => $stats['total']]) . '</strong><br />'
-        . $this->t('Your daily Spamtroll quota was reached, so the plugin let those messages through unscanned (fail-open). Last reading: @cur/@lim on the @plan plan.', [
+        . $this->t('Your Spamtroll scan quota was reached, so the plugin let those messages through unscanned (fail-open). Last reading: @cur/@lim on the @plan plan.', [
           '@cur' => $current,
           '@lim' => $limit,
           '@plan' => $plan,
         ])
-        . ' <a href="https://spamtroll.io/dashboard/billing" target="_blank" rel="noopener">' . $this->t('Upgrade your plan →') . '</a>'
+        . ' <a href="https://spamtroll.io/faq#limits" target="_blank" rel="noopener">' . $this->t('View scan limits →') . '</a>'
         . '</div>',
       ];
     }
