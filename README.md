@@ -7,6 +7,11 @@ The module screens new user registrations and new comments through the
 Spamtroll service and applies a configurable action (allow / hold for
 moderation / block) based on the returned spam score.
 
+## Scan limits
+
+See [Limits and quotas](https://spamtroll.io/faq#limits) for current scan allowances, reset times and
+request limits.
+
 ## Requirements
 
 | | Drupal 10 | Drupal 11 |
@@ -83,12 +88,12 @@ What the module still decides is what to *do* with each verdict — see
 ## Who gets scanned
 
 Not everyone. A scan costs the visitor latency and the site a unit of its
-daily quota, so it is only worth spending where the answer is not
+scan quota, so it is only worth spending where the answer is not
 already known:
 
 | Skipped | Why |
 | --- | --- |
-| Anything run from the CLI — drush, migrations, cron from the shell | A bulk import would exhaust the rate limit and the daily quota in seconds, leaving real traffic unscanned. Set `$settings['spamtroll_scan_cli'] = TRUE;` to opt back in. |
+| Anything run from the CLI — drush, migrations, cron from the shell | A bulk import would exhaust the rate limit and the scan quota in seconds, leaving real traffic unscanned. Set `$settings['spamtroll_scan_cli'] = TRUE;` to opt back in. |
 | Users with **Bypass Spamtroll screening** | For editors and other trusted roles. |
 | Users with `administer users` (accounts) | They are already authorised over the thing being created. |
 | Users with `administer comments` or `skip comment approval` | As above, for comments. |

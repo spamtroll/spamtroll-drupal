@@ -257,7 +257,7 @@ final class Scanner {
   }
 
   /**
-   * Seconds until the daily quota resets, from the 402 usage block.
+   * Seconds until the scan quota resets, from the 402 usage block.
    *
    * The contract documents reset_at as UTC midnight in the
    * 2006-01-02T15:04:05Z layout, but it is optional, so an unparseable or
@@ -344,8 +344,8 @@ final class Scanner {
   /**
    * Statistics for the admin-form quota panel.
    *
-   * Surfaces "X messages skipped because the daily quota was exhausted,
-   * upgrade your plan".
+   * Surfaces "X messages skipped because the scan quota was exhausted,
+   * see the current scan limits".
    *
    * @param int $days
    *   Size of the trailing window, in days.
