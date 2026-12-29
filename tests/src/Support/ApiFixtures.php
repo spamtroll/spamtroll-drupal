@@ -132,13 +132,19 @@ final class ApiFixtures {
       '200 empty body' => [
         'outcome' => new HttpResponse(200, ''),
         'action' => 'allow',
-        'reason' => 'scanned',
+        'reason' => 'no_verdict',
         'maxCalls' => 1,
       ],
       '200 HTML instead of JSON' => [
         'outcome' => new HttpResponse(200, '<html><body>captive portal</body></html>'),
         'action' => 'allow',
-        'reason' => 'scanned',
+        'reason' => 'no_verdict',
+        'maxCalls' => 1,
+      ],
+      '200 JSON without a verdict' => [
+        'outcome' => self::json(200, ['success' => TRUE, 'data' => []]),
+        'action' => 'allow',
+        'reason' => 'no_verdict',
         'maxCalls' => 1,
       ],
       'connection refused' => [

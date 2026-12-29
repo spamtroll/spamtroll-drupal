@@ -45,6 +45,7 @@ final class Verdict {
   public const REASON_AUTH_ERROR = 'auth_error';
   public const REASON_API_ERROR = 'api_error';
   public const REASON_TRANSPORT_ERROR = 'transport_error';
+  public const REASON_NO_VERDICT = 'no_verdict';
 
   /**
    * Constructs a Verdict. Reachable only through allow() and fromResponse().

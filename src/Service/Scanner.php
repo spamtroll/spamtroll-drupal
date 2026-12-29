@@ -214,6 +214,20 @@ final class Scanner {
         return Verdict::allow(Verdict::REASON_API_ERROR);
       }
 
+      // A 200 is not by itself a verdict. A captive portal, WAF or misrouted
+      // proxy answers 200 with HTML or an empty body, which the SDK decodes
+      // into an empty payload and getStatus() reports as `safe`. Treating
+      // that as a scan would reset the breaker and log "scanned" for content
+      // nobody scanned.
+      if (!self::carriesVerdict($response)) {
+        $this->circuitBreaker->recordFailure(CircuitBreaker::KIND_TRANSPORT);
+        $this->logger->warning('Spamtroll API returned HTTP @code without a verdict (@source) — content allowed through unscanned', [
+          '@code' => $response->httpCode,
+          '@source' => $source,
+        ]);
+        return Verdict::allow(Verdict::REASON_NO_VERDICT);
+      }
+
       $this->circuitBreaker->recordSuccess();
 
       // The backend's verdict, not a second opinion computed here. The
@@ -267,6 +281,27 @@ final class Scanner {
     ));
 
     return $verdict;
+  }
+
+  /**
+   * TRUE when the response body actually contains a scan result.
+   *
+   * The backend contract always includes `status`; a legacy or partial body
+   * may carry only `spam_score`. Either proves a classification arrived. A
+   * body with neither — an empty body, HTML from a proxy — is not a verdict.
+   *
+   * @param \Spamtroll\Sdk\Response\CheckSpamResponse $response
+   *   A response the API answered with HTTP 2xx.
+   *
+   * @return bool
+   *   TRUE when the payload carries a status or score.
+   */
+  private static function carriesVerdict(CheckSpamResponse $response): bool {
+    $payload = isset($response->data['data']) && is_array($response->data['data'])
+      ? $response->data['data']
+      : $response->data;
+
+    return isset($payload['status']) || isset($payload['spam_score']);
   }
 
   /**
