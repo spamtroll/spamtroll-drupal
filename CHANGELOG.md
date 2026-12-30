@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A 200 response without a verdict is no longer recorded as a clean scan.** A captive portal or proxy answering 200 with HTML or an empty body was decoded to an empty payload and treated as `safe`: the circuit breaker was reset, the scan log recorded a `scanned` verdict, and nothing warned the operator. Such responses now fail open with reason `no_verdict`, record a transport failure instead of a success, write no scan row, and log a warning. A response carrying a status or a score still counts as a verdict, matching the backend contract.
+
 ## [0.2.0] - 2026-10-04
 
 ### Packaging
