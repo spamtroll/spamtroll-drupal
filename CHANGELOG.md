@@ -5,14 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.1] - 2026-12-01
-
-- Refer to the [Spamtroll limits and quotas FAQ](https://spamtroll.io/faq#limits) for current scan allowances and reset times.
-
 ## [Unreleased]
+
+## [0.2.2] - 2026-12-30
 
 ### Fixed
 - **A 200 response without a verdict is no longer recorded as a clean scan.** A captive portal or proxy answering 200 with HTML or an empty body was decoded to an empty payload and treated as `safe`: the circuit breaker was reset, the scan log recorded a `scanned` verdict, and nothing warned the operator. Such responses now fail open with reason `no_verdict`, record a transport failure instead of a success, write no scan row, and log a warning. A response carrying a status or a score still counts as a verdict, matching the backend contract.
+
+## [0.2.1] - 2026-12-01
+
+- Refer to the [Spamtroll limits and quotas FAQ](https://spamtroll.io/faq#limits) for current scan allowances and reset times.
 
 ## [0.2.0] - 2026-10-04
 
