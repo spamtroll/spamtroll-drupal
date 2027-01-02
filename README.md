@@ -19,6 +19,10 @@ request limits.
 | PHP 8.2 | supported | not possible — Drupal 11 requires PHP 8.3 |
 | PHP 8.3, 8.4 | supported | supported |
 
+Drupal 10 stopped receiving security updates on 11 December 2026. The module
+still works and is tested on it, but its core depends on libraries with known
+advisories, so upgrading to Drupal 11 is strongly recommended.
+
 That PHP 8.2 gap is Drupal's constraint, not this module's: `drupal/core`
 11.x declares `"php": ">=8.3.0"`, so a site on PHP 8.2 cannot run Drupal
 11 with or without Spamtroll.
@@ -45,6 +49,15 @@ if the project has Drush.
 The site's Composer autoloader provides the SDK. Never copy this repository's
 development `vendor/` directory into a live module installation.
 To build the archive from source, run `bash dev/build-release.sh`.
+
+Spamtroll depends only on `spamtroll/php-sdk`, not on Drupal core's pinned HTML
+or mail packages, so `composer require spamtroll/php-sdk` works on a site using
+`drupal/core-recommended` as well. Current core-recommended releases (for
+example 11.5.1) pin `masterminds/html5` to an affected release from the
+2026-12-28 advisories. That is a core-recommended constraint, not a Spamtroll
+one: the module still installs, but `composer audit` will report the site's
+own pinned dependency until Drupal ships an updated release (or the project
+requires `drupal/core` instead of `drupal/core-recommended`).
 
 ## Configuration
 
@@ -161,9 +174,15 @@ proves nothing about how the module behaves against a real `User` or
 `Comment`. Build one and copy the module into it:
 
 ```bash
-composer create-project drupal/recommended-project:^11.4 site
+composer create-project drupal/recommended-project:^11.4 site --no-install
 cd site
+# The template supplies the layout, but drupal/core-recommended pins
+# masterminds/html5 to an affected 2.12.x; require drupal/core directly.
+composer remove --no-update drupal/core-recommended
+composer require --no-update drupal/core:^11.4
+rm composer.lock
 composer config --no-plugins allow-plugins.symfony/runtime false
+composer update --prefer-dist
 composer require --dev drupal/core-dev:^11.4 -W
 composer require spamtroll/php-sdk
 mkdir -p web/modules/custom web/sites/default/files web/sites/simpletest/browser_output
@@ -177,7 +196,13 @@ php vendor/bin/phpunit -c web/core \
   web/modules/custom/spamtroll/tests/src/Kernel
 ```
 
-Two details are load-bearing.
+Three details are load-bearing.
+
+**No `drupal/core-recommended` in the test site.** It pins
+`masterminds/html5` to `~2.12.0` on Drupal 11.5.1, which the 2026-12-28
+advisories block as vulnerable. Requiring `drupal/core` directly lets Composer
+resolve the patched 2.15.x while keeping the rest of the recommended-project
+layout and scaffolding. CI builds the site the same way.
 
 **Core's own `phpunit.xml.dist`, not one of ours.** Drupal 10 pins PHPUnit
 9 and Drupal 11.4 pins PHPUnit 11; the two disagree about whether paths

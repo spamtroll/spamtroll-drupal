@@ -34,6 +34,13 @@ jobs:
           - php: '8.4'
             core: '^11'
 
+    env:
+      # Drupal 10 is end-of-life (2026-12-11): its core requires libraries with
+      # advisories that have no compatible fix, so Composer's blocking has to be
+      # off to build it at all. This affects the throwaway CI site only; the
+      # release archive ships no dependencies. Drupal 11 legs stay blocked.
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.core == '^10' && '1' || '0' }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -87,6 +94,13 @@ jobs:
             core: '^11'
           - php: '8.4'
             core: '^11'
+
+    env:
+      # Drupal 10 is end-of-life (2026-12-11): its core requires libraries with
+      # advisories that have no compatible fix, so Composer's blocking has to be
+      # off to build it at all. This affects the throwaway CI site only; the
+      # release archive ships no dependencies. Drupal 11 legs stay blocked.
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.core == '^10' && '1' || '0' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -158,6 +172,13 @@ jobs:
           - drupal: '^11.4'
             php: '8.3'
 
+    env:
+      # Drupal 10 is end-of-life (2026-12-11): its core requires libraries with
+      # advisories that have no compatible fix, so Composer's blocking has to be
+      # off to build it at all. This affects the throwaway CI site only; the
+      # release archive ships no dependencies. Drupal 11 legs stay blocked.
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.drupal == '^10.5' && '1' || '0' }}
+
     steps:
       - uses: actions/checkout@v4
         with:
@@ -174,11 +195,20 @@ jobs:
       - name: Build a Drupal site
         run: |
           composer create-project "drupal/recommended-project:${{ matrix.drupal }}" site \
-            --no-interaction --no-progress
+            --no-install --no-interaction --no-progress
           cd site
+          # drupal/core-recommended pins masterminds/html5 to an affected
+          # 2.12.x/2.13.x release. Require drupal/core directly so Composer
+          # resolves the patched 2.15.x; the template still supplies the
+          # layout and scaffolding. The lock file shipped with the template
+          # is stale, so discard it before updating.
+          composer remove --no-update --no-interaction drupal/core-recommended
+          composer require --no-update --no-interaction "drupal/core:${{ matrix.drupal }}"
+          rm -f composer.lock
+          composer config --no-plugins allow-plugins.symfony/runtime false
+          composer update --prefer-dist --no-interaction --no-progress
           # core-dev brings Mink and the TestTools extensions that
           # core/tests/bootstrap.php aliases; without it the bootstrap fatals.
-          composer config --no-plugins allow-plugins.symfony/runtime false
           composer require --dev "drupal/core-dev:${{ matrix.drupal }}" -W \
             --no-interaction --no-progress
 
