@@ -34,6 +34,13 @@ jobs:
           - php: '8.4'
             core: '^11'
 
+    env:
+      # Drupal 10 is end-of-life (2026-12-11): its core requires libraries with
+      # advisories that have no compatible fix, so Composer's blocking has to be
+      # off to build it at all. This affects the throwaway CI site only; the
+      # release archive ships no dependencies. Drupal 11 legs stay blocked.
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.core == '^10' && '1' || '0' }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -87,6 +94,13 @@ jobs:
             core: '^11'
           - php: '8.4'
             core: '^11'
+
+    env:
+      # Drupal 10 is end-of-life (2026-12-11): its core requires libraries with
+      # advisories that have no compatible fix, so Composer's blocking has to be
+      # off to build it at all. This affects the throwaway CI site only; the
+      # release archive ships no dependencies. Drupal 11 legs stay blocked.
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.core == '^10' && '1' || '0' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -157,6 +171,13 @@ jobs:
             php: '8.3'
           - drupal: '^11.4'
             php: '8.3'
+
+    env:
+      # Drupal 10 is end-of-life (2026-12-11): its core requires libraries with
+      # advisories that have no compatible fix, so Composer's blocking has to be
+      # off to build it at all. This affects the throwaway CI site only; the
+      # release archive ships no dependencies. Drupal 11 legs stay blocked.
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.drupal == '^10.5' && '1' || '0' }}
 
     steps:
       - uses: actions/checkout@v4

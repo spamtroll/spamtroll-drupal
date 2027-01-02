@@ -19,6 +19,10 @@ request limits.
 | PHP 8.2 | supported | not possible — Drupal 11 requires PHP 8.3 |
 | PHP 8.3, 8.4 | supported | supported |
 
+Drupal 10 stopped receiving security updates on 11 December 2026. The module
+still works and is tested on it, but its core depends on libraries with known
+advisories, so upgrading to Drupal 11 is strongly recommended.
+
 That PHP 8.2 gap is Drupal's constraint, not this module's: `drupal/core`
 11.x declares `"php": ">=8.3.0"`, so a site on PHP 8.2 cannot run Drupal
 11 with or without Spamtroll.
